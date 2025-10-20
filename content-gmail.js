@@ -121,7 +121,13 @@
     'dragover',
     (e) => {
       const dt = e.dataTransfer;
-      if (dt) dt.dropEffect = 'copy';
+      if (!dt) return;
+      // 파일 드래그가 아닌 경우(예: 수신자 칩/텍스트 드래그)는 그대로 통과
+      const hasFiles = Array.from(dt.types || []).includes('Files');
+      if (!hasFiles) return;
+
+      // 파일 드래그일 때만 힌트 정도로 dropEffect 설정 (preventDefault 안 함)
+      dt.dropEffect = 'copy';
     },
     true
   );
@@ -130,10 +136,15 @@
     'drop',
     (e) => {
       const dt = e.dataTransfer;
-      if (!dt || dt.files.length === 0) return;
+      if (!dt) return;
+
+      const hasFiles = Array.from(dt.types || []).includes('Files');
+      if (!hasFiles) return; // 수신자 칩 등 비-파일 드롭은 Gmail 기본 동작에 맡김
+
+      if (dt.files.length === 0) return;
 
       const { files, changed } = normalizeFiles(dt.files);
-      if (!changed) return; // 정규화 필요 없으면 기본 처리
+      if (!changed) return; // 파일이지만 정규화 불필요 → Gmail 기본 처리
 
       const input = findNearestFileInput(e.target);
       if (!input) return;
