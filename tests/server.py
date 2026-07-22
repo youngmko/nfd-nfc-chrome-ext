@@ -27,7 +27,9 @@ STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/frame.html": ("frame.html", "text/html; charset=utf-8"),
+    "/compat.html": ("compat.html", "text/html; charset=utf-8"),
     "/fixture.js": ("fixture.js", "text/javascript; charset=utf-8"),
+    "/compat.js": ("compat.js", "text/javascript; charset=utf-8"),
     "/fixture.css": ("fixture.css", "text/css; charset=utf-8"),
 }
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024

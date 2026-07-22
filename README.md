@@ -11,11 +11,11 @@ Gmail과 Google Chat을 포함한 특정 사이트 전용 구현이 아닙니다
 - 네이티브 form 제출과 `formdata` 이벤트
 - 페이지 코드의 `FormData.append()` 및 `FormData.set()`
 - same-origin·cross-origin·`about:blank`·`srcdoc`·`blob:`·sandbox iframe
-- Gmail, Google Chat 및 동일한 표준 업로드 API를 사용하는 웹 애플리케이션
+- Gmail·Google Chat의 파일 선택, 드롭, 붙여넣기 ingress와 동일한 표준 업로드 API를 사용하는 웹 애플리케이션
 
 파일 내용, MIME type, `lastModified`, 파일 순서와 개수는 유지하고 이름에만 `String.prototype.normalize("NFC")`를 적용합니다. 앞뒤 공백을 제거하거나 이름을 중복 제거하지 않습니다.
 
-기존의 trusted `input`/`change` 이벤트는 취소하거나 합성 이벤트로 교체하지 않습니다. 할당이나 검증에 실패하면 원본 복원을 시도하고 이벤트를 그대로 진행하는 fail-open 방식입니다.
+일반 사이트에서는 기존 trusted `input`/`change` 이벤트를 취소하거나 합성 이벤트로 교체하지 않습니다. Gmail과 Google Chat의 파일 선택에서 브라우저가 `input`→`change`를 보내면 원 `input`은 NFC FileList를 가진 채 계속 진행되고, 원 `change`만 차단한 뒤 합성 change로 한 번 재전달됩니다. change만 보내는 브라우저에서는 합성 `input`/`change`를 한 번씩 전달합니다. 파일 drop/paste는 이름이 실제로 바뀌고 가장 가까운 작성 영역의 input에 NFC FileList를 할당·검증한 경우에만 원 이벤트의 기본 동작을 취소하고 합성 `input`/`change`를 한 번씩 전달합니다. 준비나 검증에 실패하면 원 이벤트를 그대로 진행하는 fail-open 방식입니다.
 
 폴더 업로드는 `webkitRelativePath`를 잃지 않도록 전체 선택을 정규화하지 않고 통과시킵니다.
 
@@ -36,12 +36,13 @@ Chrome 119 이상 또는 같은 Chromium 기반의 최신 Microsoft Edge가 필�
 | 계층 | 역할 |
 |---|---|
 | `content/core.js` | NFC 변환, File 복제, 메타데이터 및 순서 검증 |
+| `content/gmail-chat-ingress.js` | Gmail/Chat이 원 File을 먼저 보관하지 못하도록 change·drop·paste 진입을 NFC input으로 안전하게 재전달 |
 | `content/input-normalizer.js` | 일반 문서와 composed event가 나오는 open shadow에서 실제 file input 이벤트를 캡처 |
 | `content/shadow-input-main.js` | `attachShadow()` 시점에 root listener를 설치해 open/closed shadow의 input과 `formdata` 처리 |
 | `content/formdata-normalizer.js` | 네이티브 form의 `formdata` 이벤트를 제출 직전에 검증·정규화 |
 | `content/formdata-main.js` | 페이지 main world의 `FormData.append/set`으로 직접 추가되는 File·filename 처리 |
 
-각 스크립트는 모든 프레임에서 `document_start`에 주입됩니다. Gmail/Chat의 drop·paste 이벤트를 별도로 차단하지 않으므로 편집기 고유 동작과 원래 trusted 이벤트가 유지됩니다.
+각 스크립트는 모든 프레임에서 `document_start`에 주입됩니다. Gmail/Chat 호환 계층은 `core.js` 다음, 범용 input 계층보다 먼저 설치됩니다. Gmail은 작성 dialog 안에서만 input을 찾고, Chat은 textbox의 조상 중 다른 thread가 섞이기 전 가장 가까운 유일 input을 선택합니다. 비파일 drag, 이미 NFC인 파일, 폴더 업로드, 대상 작성 영역의 input을 유일하게 결정할 수 없는 경우, 할당 검증 실패는 차단하지 않습니다. 여러 작성 창 사이에서 전역 input을 임의 선택하지 않으므로 Gmail의 수신자 칩 이동과 일반 편집 동작도 그대로 유지됩니다.
 
 ## 권한과 개인정보
 
@@ -53,7 +54,7 @@ Chrome 119 이상 또는 같은 Chromium 기반의 최신 Microsoft Edge가 필�
 
 - 페이지가 `FormData`를 쓰지 않고 `fetch(file)`, raw Blob, stream, 직접 만든 multipart body 또는 WebSocket으로 전송하면 파일명을 알 수 있는 표준 지점이 없어 처리하지 못합니다.
 - Web Worker와 Service Worker에서 만들어지는 업로드는 document content script의 범위 밖입니다.
-- 커스텀 drop/paste 구현은 이벤트 자체를 변경하지 않습니다. 이후 표준 file input 또는 FormData 경로로 이어질 때 정규화됩니다.
+- 일반 사이트의 커스텀 drop/paste 구현은 이벤트 자체를 변경하지 않습니다. 이후 표준 file input 또는 FormData 경로로 이어질 때 정규화됩니다. Gmail/Chat에는 자체 업로더를 위한 제한된 ingress adapter가 적용됩니다.
 - 폴더 업로드는 경로 보존을 우선하여 파일명도 원본 그대로 전송합니다.
 - closed shadow 지원은 `document_start` 주입 후 페이지가 JavaScript `attachShadow()`로 만든 root에 적용됩니다. 주입 전에 존재한 root와 declarative Shadow DOM (`shadowrootmode`, `setHTMLUnsafe()` 등)은 처리하지 못합니다. 확장을 다시 로드한 뒤에는 페이지도 새로고침해야 합니다.
 - 페이지가 별도 realm에서 원본 `FormData`/`attachShadow` API를 가져와 사용하거나 브라우저 내장 API를 의도적으로 동결하면 wrapper를 우회할 수 있습니다. 이 경우 원본 업로드를 유지하는 fail-open으로 동작합니다.
@@ -67,7 +68,7 @@ Chrome 119 이상 또는 같은 Chromium 기반의 최신 Microsoft Edge가 필�
 python3 tests/server.py
 ```
 
-확장을 로드한 Chrome과 Edge에서 `http://127.0.0.1:8765/`을 열어 수동 검사하거나, `?autorun=1`을 붙여 합성 스모크 테스트를 실행할 수 있습니다. 자동 검사는 19개 업로드 경로와 57개 multipart file part를 검증합니다. 자세한 항목과 보안 특성은 [tests/README.md](tests/README.md)를 참고하세요.
+확장을 로드한 Chrome과 Edge에서 `http://127.0.0.1:8765/`을 열어 수동 검사하거나, `?autorun=1`을 붙여 합성 스모크 테스트를 실행할 수 있습니다. 자동 검사는 19개 업로드 경로와 57개 multipart file part를 검증합니다. 즉시 소비 회귀는 Gmail mode의 `http://127.0.0.1:8765/compat.html?siteCompat=gmail&autorun=1`과 Chat mode의 `http://127.0.0.1:8765/compat.html?siteCompat=chat&autorun=1`에서 각각 17개 계약을 검증합니다. 자세한 항목과 보안 특성은 [tests/README.md](tests/README.md)를 참고하세요.
 
 ## 프로젝트 구조
 
@@ -75,6 +76,7 @@ python3 tests/server.py
 ├── manifest.json
 ├── content/
 │   ├── core.js
+│   ├── gmail-chat-ingress.js
 │   ├── input-normalizer.js
 │   ├── shadow-input-main.js
 │   ├── formdata-normalizer.js

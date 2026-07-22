@@ -7,6 +7,12 @@
   const normalizer = globalThis.__NFC_FILENAME_NORMALIZER__;
   if (!normalizer) return;
 
+  // Gmail/Chat need an ingress barrier because their uploader can retain the
+  // File from the original event. Their site adapter owns file-input changes.
+  if (globalThis.__NFC_FILENAME_SITE_COMPAT__?.handlesFileInputChange === true) {
+    return;
+  }
+
   Object.defineProperty(globalThis, INSTALL_KEY, {
     value: true,
     configurable: false,

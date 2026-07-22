@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Gmail/Chat ingress 호환성 검증</title>
+    <link rel="stylesheet" href="/fixture.css">
+    <script>
+      (() => {
+        'use strict';
+        const records = [];
+        Object.defineProperty(window, '__NFC_COMPAT_EARLY_EVENTS__', {
+          value: records,
+          configurable: false,
+          enumerable: false,
+          writable: false
+        });
+        for (const type of ['input', 'change', 'drop', 'paste']) {
+          window.addEventListener(type, (event) => {
+            let files = [];
+            let text = '';
+            try {
+              if (event.target instanceof HTMLInputElement) {
+                files = Array.from(event.target.files || []);
+              } else if (event.dataTransfer) {
+                files = Array.from(event.dataTransfer.files || []);
+                text = event.dataTransfer.getData('text/plain');
+              } else if (event.clipboardData) {
+                files = Array.from(event.clipboardData.files || []);
+                text = event.clipboardData.getData('text/plain');
+              }
+            } catch (_) {
+              files = [];
+              text = '';
+            }
+            records.push({
+              event,
+              type: event.type,
+              targetId: event.target instanceof Element ? event.target.id : '',
+              defaultPrevented: event.defaultPrevented,
+              files,
+              text
+            });
+          }, true);
+        }
+      })();
+    </script>
+    <script src="/compat.js" defer></script>
+  </head>
+  <body data-fixture-page="compat">
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">LOCAL GMAIL-LIKE FIXTURE</p>
+        <h1>Gmail/Chat ingress 호환성 검증</h1>
+      </div>
+      <button type="button" id="run-tests">테스트 실행</button>
+    </header>
+
+    <main>
+      <section class="notice">
+        <p>
+          원본 <code>change</code>, file <code>drop</code>, file <code>paste</code>에서
+          파일을 즉시 소비하는 Gmail형 경로를 모사합니다.
+        </p>
+      </section>
+
+      <div class="card-grid">
+        <section class="card" role="dialog" aria-label="other compose case">
+          <h2>다른 작성 창</h2>
+          <input id="other-compose-input" type="file" multiple>
+          <p>다른 영역의 drop/paste가 이 input을 변경하면 안 됩니다.</p>
+        </section>
+
+        <section class="card" role="dialog" aria-label="change case">
+          <h2>파일 선택 change</h2>
+          <input id="change-input" type="file" multiple>
+        </section>
+
+        <section class="card" role="dialog" aria-label="change-only case">
+          <h2>change-only 파일 선택</h2>
+          <input id="change-only-input" type="file" multiple>
+        </section>
+
+        <section class="card" role="dialog" aria-label="drop case">
+          <h2>파일 drop</h2>
+          <input id="drop-input" type="file" multiple>
+          <div id="drop-zone" class="drop-zone">NFD 파일 drop 대상</div>
+        </section>
+
+        <section class="card" role="dialog" aria-label="paste case">
+          <h2>파일 paste</h2>
+          <input id="paste-input" type="file" multiple>
+          <div id="paste-zone" class="paste-zone" contenteditable="true">NFD 파일 paste 대상</div>
+        </section>
+
+        <section class="card" role="dialog" aria-label="NFC pass-through case">
+          <h2>이미 NFC인 drop</h2>
+          <input id="nfc-input" type="file" multiple>
+          <div id="nfc-zone" class="drop-zone">기본 이벤트 통과 대상</div>
+        </section>
+
+        <section class="card" role="dialog" aria-label="NFC picker pass-through case">
+          <h2>이미 NFC인 파일 선택</h2>
+          <input id="nfc-picker-input" type="file" multiple>
+        </section>
+
+        <section class="card" role="dialog" aria-label="non-file pass-through case">
+          <h2>비파일 drop</h2>
+          <input id="non-file-input" type="file" multiple>
+          <div id="non-file-zone" class="drop-zone">텍스트/recipient drag 대상</div>
+        </section>
+
+        <section class="card" role="dialog" aria-label="text paste pass-through case">
+          <h2>텍스트 paste</h2>
+          <input id="text-paste-input" type="file" multiple>
+          <div id="text-paste-zone" class="paste-zone" contenteditable="true">텍스트 paste 대상</div>
+        </section>
+
+        <section class="card" role="dialog" aria-label="directory pass-through case">
+          <h2>폴더 input drop</h2>
+          <input id="directory-input" type="file" webkitdirectory multiple>
+          <div id="directory-zone" class="drop-zone">폴더 fail-open 대상</div>
+        </section>
+
+        <section class="card" role="dialog" aria-label="ambiguous input case">
+          <h2>모호한 input</h2>
+          <input id="ambiguous-input-a" type="file" multiple>
+          <input id="ambiguous-input-b" type="file" multiple>
+          <div id="ambiguous-zone" class="drop-zone">둘 중 하나를 임의 선택하면 안 됨</div>
+        </section>
+      </div>
+
+      <section class="card wide">
+        <h2>상속 origin iframe</h2>
+        <div id="compat-frame-host" class="frame-grid"></div>
+      </section>
+
+      <section class="card wide">
+        <h2>자동 검사 결과</h2>
+        <pre id="compat-summary">아직 실행하지 않았습니다.</pre>
+      </section>
+    </main>
+  </body>
+</html>
