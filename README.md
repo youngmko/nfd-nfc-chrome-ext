@@ -1,96 +1,93 @@
-# nfd-nfc-chrome-ext (Gmail Korean Filename Normalizer)
+# Universal Unicode Filename NFD→NFC Normalizer
 
-이 크롬/엣지 확장 프로그램은 Gmail에서 첨부파일 업로드 시 **MacOS 기본 NFD(Normalization Form Decomposed) 한글 파일명을 NFC(Normalization Form Composed)** 로 자동 변환합니다.  
-이를 통해 수신자가 깨진 한글 파일명을 받는 문제를 방지할 수 있습니다.
+Chrome과 Microsoft Edge에서 웹사이트에 파일을 업로드할 때 파일명의 유니코드 표현을 NFC로 정규화하는 Manifest V3 확장 프로그램입니다. macOS에서 만들어진 NFD 한글 파일명이 다른 운영체제나 서버에서 분리된 글자로 보이는 문제를 줄입니다.
 
----
+Gmail과 Google Chat을 포함한 특정 사이트 전용 구현이 아닙니다. 확장 프로그램이 접근할 수 있는 모든 웹 문서와 하위 프레임에서 공통 업로드 경로를 처리합니다.
 
-## ✨ 기능
+## 동작 범위
 
-- **파일 선택**, **드래그&드롭**, **붙여넣기(클립보드 이미지/파일)** 모두 지원  
-- 한글 파일명을 **NFD → NFC**로 정규화  
-- 중복 업로드 방지 (이벤트 전파 제어)  
-- Chrome, Microsoft Edge (Chromium 기반) 지원  
+- 정적·동적 `<input type="file">`의 `input`/`change` 이벤트
+- multiple 파일 입력과, 주입 후 JavaScript `attachShadow()`로 생성된 open/closed Shadow DOM 내부 입력
+- 네이티브 form 제출과 `formdata` 이벤트
+- 페이지 코드의 `FormData.append()` 및 `FormData.set()`
+- same-origin·cross-origin·`about:blank`·`srcdoc`·`blob:`·sandbox iframe
+- Gmail, Google Chat 및 동일한 표준 업로드 API를 사용하는 웹 애플리케이션
 
----
+파일 내용, MIME type, `lastModified`, 파일 순서와 개수는 유지하고 이름에만 `String.prototype.normalize("NFC")`를 적용합니다. 앞뒤 공백을 제거하거나 이름을 중복 제거하지 않습니다.
 
-## 📦 설치 방법
+기존의 trusted `input`/`change` 이벤트는 취소하거나 합성 이벤트로 교체하지 않습니다. 할당이나 검증에 실패하면 원본 복원을 시도하고 이벤트를 그대로 진행하는 fail-open 방식입니다.
 
-1. 이 저장소를 클론하거나 다운로드합니다.
-   ```bash
-   git clone https://github.com/youngmko/nfd-nfc-chrome-ext.git
-   또는 우측 상단의 **Code → Download ZIP** 버튼으로 압축 파일을 내려받아 압축을 해제합니다.
+폴더 업로드는 `webkitRelativePath`를 잃지 않도록 전체 선택을 정규화하지 않고 통과시킵니다.
 
-2. 브라우저에서 확장 프로그램 관리 페이지를 엽니다.  
-   - Chrome: `chrome://extensions/`  
-   - Edge: `edge://extensions/`
+## 설치
 
-3. 오른쪽 상단의 **개발자 모드(Developer mode)**를 켭니다.
+Chrome 119 이상 또는 같은 Chromium 기반의 최신 Microsoft Edge가 필요합니다.
 
-4. **압축 해제된 확장 프로그램 로드(Load unpacked)** 버튼을 누르고, 다운로드 또는 클론한 프로젝트 폴더를 선택합니다.
+1. 저장소를 clone하거나 ZIP으로 내려받아 압축을 풉니다.
+2. Chrome에서는 `chrome://extensions`, Edge에서는 `edge://extensions`를 엽니다.
+3. **개발자 모드**를 켭니다.
+4. **압축 해제된 확장 프로그램을 로드**하고 이 저장소의 루트 폴더를 선택합니다.
+5. 이미 열려 있던 웹페이지를 새로고침합니다.
 
-5. 확장 프로그램 목록에 **Gmail Korean Filename Normalizer**가 추가되었는지 확인합니다.
+로컬 `file://` 문서에서도 사용하려면 확장 프로그램 상세 화면에서 **파일 URL에 대한 액세스 허용**을 별도로 켜야 합니다. 브라우저 설정 페이지, 확장 프로그램 스토어 등 브라우저가 주입을 금지한 내부 페이지에서는 동작하지 않습니다.
 
-6. Gmail을 새로고침한 뒤 파일을 업로드해 정상적으로 **NFD → NFC 변환**이 적용되는지 테스트합니다.
+## 구현 구조
 
----
+| 계층 | 역할 |
+|---|---|
+| `content/core.js` | NFC 변환, File 복제, 메타데이터 및 순서 검증 |
+| `content/input-normalizer.js` | 일반 문서와 composed event가 나오는 open shadow에서 실제 file input 이벤트를 캡처 |
+| `content/shadow-input-main.js` | `attachShadow()` 시점에 root listener를 설치해 open/closed shadow의 input과 `formdata` 처리 |
+| `content/formdata-normalizer.js` | 네이티브 form의 `formdata` 이벤트를 제출 직전에 검증·정규화 |
+| `content/formdata-main.js` | 페이지 main world의 `FormData.append/set`으로 직접 추가되는 File·filename 처리 |
 
-## 🖥️ 사용법
+각 스크립트는 모든 프레임에서 `document_start`에 주입됩니다. Gmail/Chat의 drop·paste 이벤트를 별도로 차단하지 않으므로 편집기 고유 동작과 원래 trusted 이벤트가 유지됩니다.
 
-1. [Gmail](https://mail.google.com)에 접속합니다.  
-2. 새 메일 작성 창을 엽니다.  
-3. 첨부파일을 추가하는 방법:
-   - **파일 선택** (클립 아이콘)  
-   - **드래그&드롭** (메일 본문에 파일 끌어다 놓기)  
-   - **붙여넣기 (Ctrl+V / Cmd+V)**  
-4. 파일명이 자동으로 NFC로 변환되어 업로드됩니다.
+## 권한과 개인정보
 
----
+범용 업로드를 처리하기 위해 manifest가 `<all_urls>`에 접근합니다. 따라서 설치 시 모든 사이트의 데이터 접근 경고가 표시될 수 있습니다.
 
-## ⚠️ 참고 사항
+확장 프로그램은 파일명이나 파일 내용을 저장·기록·전송하지 않으며 background/service worker와 외부 통신 코드가 없습니다. 변환은 해당 페이지의 메모리 안에서만 수행됩니다.
 
-- 현재는 **Gmail 전용**으로 동작합니다.  
-- Gmail의 compose 창은 내부적으로 `about:blank` iframe을 사용하기 때문에 `match_about_blank: true` 옵션으로 주입됩니다.  
-- Microsoft Edge에서 사용 시:
-  - **다른 스토어 확장 허용(Allow extensions from other stores)**을 켜야 합니다.  
-  - 필요 시 **InPrivate 허용** 옵션을 켜야 합니다.  
-  - **향상된 보안 모드**가 켜져 있다면 `mail.google.com`을 예외 사이트로 추가해야 할 수 있습니다.  
+## 알려진 한계
 
----
+- 페이지가 `FormData`를 쓰지 않고 `fetch(file)`, raw Blob, stream, 직접 만든 multipart body 또는 WebSocket으로 전송하면 파일명을 알 수 있는 표준 지점이 없어 처리하지 못합니다.
+- Web Worker와 Service Worker에서 만들어지는 업로드는 document content script의 범위 밖입니다.
+- 커스텀 drop/paste 구현은 이벤트 자체를 변경하지 않습니다. 이후 표준 file input 또는 FormData 경로로 이어질 때 정규화됩니다.
+- 폴더 업로드는 경로 보존을 우선하여 파일명도 원본 그대로 전송합니다.
+- closed shadow 지원은 `document_start` 주입 후 페이지가 JavaScript `attachShadow()`로 만든 root에 적용됩니다. 주입 전에 존재한 root와 declarative Shadow DOM (`shadowrootmode`, `setHTMLUnsafe()` 등)은 처리하지 못합니다. 확장을 다시 로드한 뒤에는 페이지도 새로고침해야 합니다.
+- 페이지가 별도 realm에서 원본 `FormData`/`attachShadow` API를 가져와 사용하거나 브라우저 내장 API를 의도적으로 동결하면 wrapper를 우회할 수 있습니다. 이 경우 원본 업로드를 유지하는 fail-open으로 동작합니다.
+- `FormData.append/set`과 `attachShadow` wrapper는 descriptor, 함수 이름·인자 수, receiver, 반환값과 예외 의미를 보존하지만 native 함수와 객체 identity 및 `Function.prototype.toString()` 결과까지 같지는 않습니다.
 
-## 📂 프로젝트 구조
+## 검증
 
-```text
-├── manifest.json        # 확장 프로그램 매니페스트 (MV3)
-├── content-gmail.js     # Gmail용 핵심 로직
-├── icon16.png/          # 확장 프로그램 아이콘
-├── icon48.png/          # 확장 프로그램 아이콘
-├── icon128.png/          # 확장 프로그램 아이콘
-└── README.md            # 프로젝트 문서
+저장소에는 외부 전송 없이 `127.0.0.1`에서만 실행되는 브라우저 fixture가 포함되어 있습니다.
+
+```bash
+python3 tests/server.py
 ```
 
----
+확장을 로드한 Chrome과 Edge에서 `http://127.0.0.1:8765/`을 열어 수동 검사하거나, `?autorun=1`을 붙여 합성 스모크 테스트를 실행할 수 있습니다. 자동 검사는 19개 업로드 경로와 57개 multipart file part를 검증합니다. 자세한 항목과 보안 특성은 [tests/README.md](tests/README.md)를 참고하세요.
 
-## 📝 라이선스
+## 프로젝트 구조
 
-MIT License
+```text
+├── manifest.json
+├── content/
+│   ├── core.js
+│   ├── input-normalizer.js
+│   ├── shadow-input-main.js
+│   ├── formdata-normalizer.js
+│   └── formdata-main.js
+├── tests/
+│   ├── server.py
+│   └── fixtures/
+├── icon16.png
+├── icon48.png
+├── icon128.png
+└── LICENSE
+```
 
-Copyright (c) 2025 Young Myoung Ko
+## 라이선스
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights  
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell  
-copies of the Software, and to permit persons to whom the Software is  
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all  
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR  
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,  
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE  
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER  
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,  
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE  
-SOFTWARE.
+[MIT License](LICENSE)

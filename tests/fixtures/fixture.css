@@ -1,0 +1,84 @@
+:root {
+  color-scheme: light dark;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.45;
+  --surface: color-mix(in srgb, Canvas 94%, CanvasText 6%);
+  --border: color-mix(in srgb, CanvasText 18%, transparent);
+  --muted: color-mix(in srgb, CanvasText 68%, transparent);
+  --accent: #3568d4;
+  --success: #18794e;
+  --warning: #b25e09;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: Canvas; color: CanvasText; }
+button, input { font: inherit; }
+button { cursor: pointer; padding: .45rem .7rem; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 2rem;
+  align-items: center;
+  padding: 1.25rem clamp(1rem, 4vw, 3rem);
+  border-bottom: 1px solid var(--border);
+}
+.page-header h1 { margin: .1rem 0; font-size: clamp(1.45rem, 3vw, 2.3rem); }
+.page-header p { margin: .25rem 0; }
+.eyebrow { color: var(--accent); font-weight: 750; letter-spacing: .12em; font-size: .75rem; }
+
+body > main { width: min(1500px, 100%); margin: 0 auto; padding: 1.25rem clamp(.75rem, 3vw, 2rem) 3rem; }
+.notice, .card { border: 1px solid var(--border); border-radius: .65rem; background: var(--surface); padding: 1rem; }
+.notice { margin-bottom: 1rem; }
+.notice h2, .card h2 { margin: 0 0 .6rem; font-size: 1.1rem; }
+.notice p, .notice ol { margin: .5rem 0; }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+.card { min-width: 0; margin-bottom: 1rem; }
+.wide { margin-top: 1rem; }
+.hint { color: var(--muted); margin: 0 0 .8rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .45rem; margin: .75rem 0; }
+.status { min-height: 3.5rem; margin: .7rem 0 0; padding: .6rem; overflow: auto; border: 1px solid var(--border); background: Canvas; white-space: pre-wrap; word-break: break-word; }
+.dynamic-host { border: 1px dashed var(--border); padding: .75rem; min-height: 4rem; }
+.response-frame { width: 100%; min-height: 12rem; border: 1px solid var(--border); margin-top: .8rem; background: Canvas; }
+
+.drop-paste-grid, .shadow-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+.drop-zone, .paste-zone { min-height: 7rem; border: 2px dashed var(--accent); border-radius: .5rem; padding: 1rem; display: grid; place-items: center; text-align: center; background: Canvas; }
+.paste-zone { display: block; }
+.drop-zone.drag-active { outline: 3px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+.drop-paste-grid button { margin-top: .5rem; }
+
+.shadow-box { display: block; border: 1px dashed var(--border); padding: .75rem; }
+.shadow-box label { display: block; }
+.shadow-box button { margin: .5rem 0; }
+.shadow-box pre { min-height: 4rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.frame-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: 1rem; }
+.frame-grid figure { margin: 0; min-width: 0; }
+.frame-grid figcaption { font-weight: 700; margin-bottom: .35rem; }
+.frame-grid iframe { display: block; width: 100%; height: 360px; border: 1px solid var(--border); background: Canvas; }
+
+.table-scroll { overflow: auto; max-height: 32rem; }
+table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+th, td { border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; padding: .45rem; }
+th { position: sticky; top: 0; background: var(--surface); }
+td:last-child { min-width: 28rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.result-list { display: grid; gap: .7rem; }
+.result { border-left: 4px solid var(--success); padding: .65rem .8rem; background: Canvas; }
+.result.error { border-color: #c9362b; }
+.result h3 { margin: 0 0 .4rem; font-size: .95rem; }
+.result pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.frame-root { padding: .75rem; }
+.frame-root h1 { margin: 0 0 .25rem; font-size: 1.1rem; }
+.frame-root p { margin: .35rem 0; }
+.frame-origin { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+.frame-log { max-height: 8rem; }
+
+@media (max-width: 600px) {
+  .page-header { align-items: flex-start; flex-direction: column; }
+  .frame-grid { grid-template-columns: 1fr; }
+  td:last-child { min-width: 18rem; }
+}

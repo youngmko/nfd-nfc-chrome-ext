@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NFD→NFC 파일 업로드 검증</title>
+    <link rel="stylesheet" href="/fixture.css">
+    <script src="/fixture.js" defer></script>
+  </head>
+  <body data-fixture-page="index">
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">LOCAL BROWSER FIXTURE</p>
+        <h1>NFD→NFC 파일 업로드 검증</h1>
+        <p>
+          현재 origin: <code id="current-origin">불러오는 중…</code>
+          · 상대 origin: <code id="peer-origin">불러오는 중…</code>
+        </p>
+      </div>
+      <button type="button" id="clear-results">기록 지우기</button>
+    </header>
+
+    <main>
+      <section class="notice" aria-labelledby="quick-start-heading">
+        <h2 id="quick-start-heading">빠른 사용법</h2>
+        <ol>
+          <li>확장 프로그램을 다시 로드한 뒤 이 페이지도 새로고침합니다.</li>
+          <li><strong>합성 NFD 파일 넣기</strong>는 빠른 확인용이며 이벤트의 <code>isTrusted</code>가 false입니다.</li>
+          <li>실제 파일 선택기·드롭·붙여넣기로 같은 검사를 반복해 신뢰된 브라우저 경로를 확인합니다.</li>
+          <li>파일명과 서버 응답의 <code>isNFC</code>, 코드 포인트, 크기와 SHA-256을 비교합니다.</li>
+        </ol>
+        <p>
+          이 페이지는 오직 <code>127.0.0.1</code>의 로컬 서버로만 업로드합니다.
+          서버는 요청을 메모리에서 해시한 뒤 폐기합니다.
+        </p>
+      </section>
+
+      <div class="card-grid">
+        <section class="card" aria-labelledby="standard-heading">
+          <h2 id="standard-heading">표준 file input</h2>
+          <label>한 파일 <input id="standard-input" data-fixture-label="표준 input" type="file"></label>
+          <div class="actions">
+            <button type="button" data-seed-target="standard-input">합성 NFD 파일 넣기</button>
+          </div>
+          <pre class="status" data-status-for="standard-input">아직 이벤트 없음</pre>
+        </section>
+
+        <section class="card" aria-labelledby="dynamic-heading">
+          <h2 id="dynamic-heading">동적으로 생성한 input</h2>
+          <div class="actions">
+            <button type="button" id="create-dynamic-input">input 생성/교체</button>
+          </div>
+          <div id="dynamic-input-host" class="dynamic-host">아직 생성되지 않음</div>
+        </section>
+
+        <section class="card" aria-labelledby="multiple-heading">
+          <h2 id="multiple-heading">multiple input</h2>
+          <label>여러 파일 <input id="multiple-input" data-fixture-label="multiple input" type="file" multiple></label>
+          <div class="actions">
+            <button type="button" data-seed-target="multiple-input" data-seed-mode="multiple">NFD+NFC+공백 파일 넣기</button>
+          </div>
+          <pre class="status" data-status-for="multiple-input">아직 이벤트 없음</pre>
+        </section>
+
+        <section class="card" aria-labelledby="folder-heading">
+          <h2 id="folder-heading">폴더 업로드</h2>
+          <p class="hint"><code>webkitRelativePath</code> 보존 여부를 확인합니다. 구현 정책상 폴더는 정규화하지 않고 통과해야 합니다.</p>
+          <label>폴더 <input id="folder-input" data-fixture-label="폴더 input" type="file" webkitdirectory multiple></label>
+          <div class="actions">
+            <button type="button" data-seed-target="folder-input" data-seed-mode="folder">합성 폴더 파일 넣기</button>
+          </div>
+          <pre class="status" data-status-for="folder-input">아직 이벤트 없음</pre>
+        </section>
+      </div>
+
+      <section class="card wide" aria-labelledby="native-form-heading">
+        <h2 id="native-form-heading">네이티브 form 제출과 formdata 이벤트</h2>
+        <p class="hint">첫 버튼은 브라우저의 실제 multipart form 제출, 둘째 버튼은 <code>new FormData(form)</code> 후 fetch를 사용합니다.</p>
+        <form id="native-form" action="/upload?format=html&amp;source=native-form" method="post" enctype="multipart/form-data" target="native-result-frame">
+          <label>첨부 <input id="native-form-input" data-fixture-label="native form input" name="attachments" type="file" multiple></label>
+          <label>텍스트 필드 <input name="note" value="fixture"></label>
+          <div class="actions">
+            <button type="button" data-seed-target="native-form-input" data-seed-mode="multiple">합성 파일 넣기</button>
+            <button type="submit">네이티브 form 제출</button>
+            <button type="button" id="formdata-from-form">FormData(form) fetch</button>
+          </div>
+        </form>
+        <pre class="status" data-status-for="native-form-input">아직 이벤트 없음</pre>
+        <iframe class="response-frame" name="native-result-frame" title="네이티브 form 서버 응답"></iframe>
+      </section>
+
+      <section class="card wide" aria-labelledby="programmatic-heading">
+        <h2 id="programmatic-heading">프로그램 방식 FormData.append / set</h2>
+        <p class="hint">
+          “선택 파일”은 input 처리까지 포함하고, “직접 NFD”는 페이지가 새 File을 만들어 FormData API만 검사합니다.
+        </p>
+        <label>선택 파일 <input id="programmatic-input" data-fixture-label="programmatic input" type="file" multiple></label>
+        <div class="actions">
+          <button type="button" data-seed-target="programmatic-input" data-seed-mode="multiple">합성 파일 넣기</button>
+          <button type="button" data-programmatic-upload="append-selected">append(선택 파일)</button>
+          <button type="button" data-programmatic-upload="set-selected">set(선택 파일)</button>
+          <button type="button" data-programmatic-upload="append-synthetic">append(직접 NFD)</button>
+          <button type="button" data-programmatic-upload="set-synthetic">set(직접 NFD)</button>
+          <button type="button" data-programmatic-upload="append-explicit-synthetic">append(직접 NFD + filename)</button>
+          <button type="button" data-programmatic-upload="set-explicit-synthetic">set(직접 NFD + filename)</button>
+        </div>
+        <pre class="status" data-status-for="programmatic-input">아직 이벤트 없음</pre>
+      </section>
+
+      <section class="card wide" aria-labelledby="drop-paste-heading">
+        <h2 id="drop-paste-heading">커스텀 drop / paste 통과 관찰</h2>
+        <p class="hint">
+          이벤트가 페이지까지 도달했는지, 도착 시 이미 <code>defaultPrevented</code>였는지 기록합니다.
+          이 영역의 파일은 버튼을 누를 때만 FormData로 로컬 서버에 보냅니다.
+        </p>
+        <div class="drop-paste-grid">
+          <div>
+            <div id="drop-zone" class="drop-zone" tabindex="0">여기에 파일을 드롭</div>
+            <button type="button" id="upload-dropped-files" disabled>캡처한 drop 파일 업로드</button>
+          </div>
+          <div>
+            <div id="paste-zone" class="paste-zone" contenteditable="true" role="textbox" aria-label="붙여넣기 테스트">여기를 클릭하고 파일·이미지·텍스트를 붙여넣기</div>
+            <button type="button" id="upload-pasted-files" disabled>캡처한 paste 파일 업로드</button>
+          </div>
+        </div>
+        <pre id="drop-paste-status" class="status">아직 drop/paste 이벤트 없음</pre>
+      </section>
+
+      <section class="card wide" aria-labelledby="shadow-heading">
+        <h2 id="shadow-heading">Shadow DOM</h2>
+        <p class="hint">open shadow의 composed path와 closed shadow 내부 이벤트를 각각 표시합니다.</p>
+        <div class="shadow-grid">
+          <div>
+            <h3>open shadow</h3>
+            <div id="open-shadow-host"></div>
+          </div>
+          <div>
+            <h3>closed shadow</h3>
+            <div id="closed-shadow-host"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card wide" aria-labelledby="frames-heading">
+        <h2 id="frames-heading">iframe 행렬</h2>
+        <p class="hint">
+          각 프레임 안에서 input과 직접 FormData 업로드를 시험합니다. 프레임 결과는 아래 집계 로그로 postMessage됩니다.
+        </p>
+        <div class="frame-grid" id="frame-grid">
+          <figure>
+            <figcaption>same-origin</figcaption>
+            <iframe id="same-origin-frame" data-frame-kind="same-origin" title="same-origin fixture"></iframe>
+          </figure>
+          <figure>
+            <figcaption>cross-origin</figcaption>
+            <iframe id="cross-origin-frame" data-frame-kind="cross-origin" title="cross-origin fixture"></iframe>
+          </figure>
+          <figure>
+            <figcaption>about:blank</figcaption>
+            <iframe id="about-blank-frame" data-frame-kind="about-blank" title="about blank fixture"></iframe>
+          </figure>
+          <figure>
+            <figcaption>srcdoc</figcaption>
+            <iframe id="srcdoc-frame" data-frame-kind="srcdoc" title="srcdoc fixture"></iframe>
+          </figure>
+          <figure>
+            <figcaption>blob:</figcaption>
+            <iframe id="blob-frame" data-frame-kind="blob" title="blob fixture"></iframe>
+          </figure>
+          <figure>
+            <figcaption>sandbox (opaque origin)</figcaption>
+            <iframe id="sandbox-frame" data-frame-kind="sandbox" sandbox="allow-scripts allow-forms" title="sandbox fixture"></iframe>
+          </figure>
+        </div>
+      </section>
+
+      <section class="card wide" aria-labelledby="events-heading">
+        <h2 id="events-heading">input/change 및 프레임 이벤트</h2>
+        <p class="hint">최신 이벤트가 위에 표시됩니다. 파일명 옆의 대괄호는 유니코드 코드 포인트입니다.</p>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr><th>시각</th><th>위치</th><th>이벤트</th><th>trusted</th><th>도착 시 prevented</th><th>파일</th></tr>
+            </thead>
+            <tbody id="event-log-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card wide" aria-labelledby="responses-heading">
+        <h2 id="responses-heading">로컬 업로드 응답</h2>
+        <div id="upload-results" class="result-list"><p>아직 업로드 결과 없음</p></div>
+      </section>
+    </main>
+  </body>
+</html>
