@@ -8,12 +8,22 @@
   const normalizer = globalThis.__NFC_FILENAME_NORMALIZER__;
   if (!normalizer || typeof HTMLInputElement !== 'function') return;
 
-  function siteFromOrigin(origin) {
+  function isMailChatRoute(url) {
+    if (url.hostname !== 'mail.google.com') return false;
+    if (url.pathname === '/chat' || url.pathname.startsWith('/chat/')) return true;
+
+    const hashRoute = url.hash.replace(/^#/, '');
+    return /^(?:chat|spaces?)(?:\/|$)/i.test(hashRoute);
+  }
+
+  function siteFromUrl(urlLike) {
     try {
-      const url = new URL(origin);
+      const url = new URL(urlLike);
       if (url.protocol !== 'https:') return null;
-      if (url.hostname === 'mail.google.com') return 'gmail';
       if (url.hostname === 'chat.google.com') return 'chat';
+      if (url.hostname === 'mail.google.com') {
+        return isMailChatRoute(url) ? 'chat' : 'gmail';
+      }
     } catch (_) {
       // about:blank and opaque documents are checked through ancestorOrigins.
     }
@@ -30,7 +40,7 @@
   }
 
   function detectSite() {
-    const directSite = siteFromOrigin(location.origin);
+    const directSite = siteFromUrl(location.href);
     if (directSite) return directSite;
 
     // This opt-in exists only for the loopback regression fixture. It does not
@@ -38,6 +48,7 @@
     if (location.hostname === '127.0.0.1') {
       const fixtureSite = new URLSearchParams(location.search).get('siteCompat');
       if (fixtureSite === 'gmail' || fixtureSite === 'chat') return fixtureSite;
+      if (fixtureSite === 'integrated-space') return 'gmail';
     }
 
     if (!['about:', 'blob:', 'data:'].includes(location.protocol)) return null;
@@ -45,7 +56,7 @@
     try {
       const ancestors = location.ancestorOrigins;
       for (let index = 0; index < ancestors.length; index += 1) {
-        const inheritedSite = siteFromOrigin(ancestors[index]);
+        const inheritedSite = siteFromUrl(ancestors[index]);
         if (inheritedSite) return inheritedSite;
         if (isLoopbackOrigin(ancestors[index])) {
           if (globalThis.name === 'nfc-gmail-compat-fixture') return 'gmail';
@@ -91,14 +102,14 @@
     return event.target instanceof Element ? event.target : null;
   }
 
-  const CHAT_SCOPE_SELECTOR = [
-    '[role="dialog"]',
+  const CHAT_MESSAGE_SELECTOR = [
     '[aria-label="Message"]',
     '[aria-label="Message body"]',
     '[aria-label="Type a message"]',
     '[data-topic-id]',
     '[role="textbox"]'
   ].join(',');
+  const CHAT_SCOPE_SELECTOR = `[role="dialog"],${CHAT_MESSAGE_SELECTOR}`;
 
   function eligibleFileInputs(root) {
     try {
@@ -161,20 +172,51 @@
     return null;
   }
 
-  function findNearestFileInput(event) {
+  function eventUsesChatTopology(fromElement) {
+    // A mail.google.com document can switch between Mail and Chat surfaces as
+    // a single-page app. Re-evaluate that host below instead of freezing the
+    // document_start route. Standalone/inherited Chat remains unambiguous.
+    if (site === 'chat' && location.hostname !== 'mail.google.com') return true;
+
+    if (fromElement) {
+      try {
+        // A Gmail compose dialog can remain open while the mail.google.com
+        // document is on a Chat route. It remains the stronger ownership
+        // boundary for that event and still needs Gmail's drop cleanup.
+        if (fromElement.closest('[role="dialog"]')) return false;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    // Gmail and Chat can switch routes without replacing the document. Check
+    // the current URL at event time instead of relying only on document_start.
+    try {
+      if (siteFromUrl(location.href) === 'chat') return true;
+    } catch (_) {
+      // Fall through to the DOM topology check.
+    }
+
+    if (!fromElement) return false;
+    try {
+      // Outside a Gmail compose dialog, Chat/Space message markers use the
+      // sibling-aware ancestor search.
+      return Boolean(fromElement.closest(CHAT_MESSAGE_SELECTOR));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function resolveFileInput(event) {
     const fromElement = eventElement(event);
-    if (site === 'chat') return findNearestChatFileInput(fromElement);
+    if (eventUsesChatTopology(fromElement)) {
+      const input = findNearestChatFileInput(fromElement);
+      return input ? { input, surface: 'chat' } : null;
+    }
 
     let scope = null;
     try {
-      scope = fromElement && (
-        fromElement.closest('[role="dialog"]') ||
-        fromElement.closest('[aria-label="Message"]') ||
-        fromElement.closest('[aria-label="Message body"]') ||
-        fromElement.closest('[aria-label="Type a message"]') ||
-        fromElement.closest('[data-topic-id]') ||
-        fromElement.closest('[role="textbox"]')
-      );
+      scope = fromElement?.closest('[role="dialog"]') || null;
     } catch (_) {
       return null;
     }
@@ -182,8 +224,8 @@
     if (scope) {
       const scopedInputs = eligibleFileInputs(scope);
       const input = uniqueFileInput(scopedInputs);
-      if (input) return input;
-      // Never escape a recognized compose/chat scope. A document-level input
+      if (input) return { input, surface: 'gmail' };
+      // Never escape a recognized Gmail compose scope. A document-level input
       // can belong to another draft, and choosing it would misroute the file.
       return null;
     }
@@ -191,7 +233,9 @@
     // Falling back to the first input can attach a file to another draft when
     // several compose windows are open. Ambiguity must remain fail-open.
     const documentInputs = eligibleFileInputs(document);
-    return documentInputs.length === 1 ? documentInputs[0] : null;
+    return documentInputs.length === 1
+      ? { input: documentInputs[0], surface: 'gmail' }
+      : null;
   }
 
   function inputIsDirectoryPicker(input) {
@@ -346,16 +390,20 @@
     const transfer = event.dataTransfer;
     if (!transfer || !transfer.files || transfer.files.length === 0) return;
 
-    const input = findNearestFileInput(event);
+    const resolution = resolveFileInput(event);
     const replayEvents = createReplayEvents();
-    if (!input || !replayEvents || !assignNormalizedFiles(input, transfer.files)) {
+    if (
+      !resolution ||
+      !replayEvents ||
+      !assignNormalizedFiles(resolution.input, transfer.files)
+    ) {
       return;
     }
 
     stopOriginalEvent(event, { preventDefault: true });
-    replaySelection(input, replayEvents);
+    replaySelection(resolution.input, replayEvents);
 
-    if (site === 'gmail') {
+    if (resolution.surface === 'gmail') {
       const target = eventElement(event) || document;
       setTimeout(() => {
         try {
@@ -405,12 +453,18 @@
     const files = clipboardFiles(clipboardData);
     if (files.length === 0) return;
 
-    const input = findNearestFileInput(event);
+    const resolution = resolveFileInput(event);
     const replayEvents = createReplayEvents();
-    if (!input || !replayEvents || !assignNormalizedFiles(input, files)) return;
+    if (
+      !resolution ||
+      !replayEvents ||
+      !assignNormalizedFiles(resolution.input, files)
+    ) {
+      return;
+    }
 
     stopOriginalEvent(event, { preventDefault: true });
-    replaySelection(input, replayEvents);
+    replaySelection(resolution.input, replayEvents);
   }
 
   try {

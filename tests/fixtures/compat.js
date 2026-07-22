@@ -3,8 +3,12 @@
 
   const QUERY = new URLSearchParams(location.search);
   const AUTO_RUN = QUERY.get('autorun') === '1';
-  const SITE_COMPAT = QUERY.get('siteCompat') === 'chat' ? 'chat' : 'gmail';
-  const FRAME_COMPAT_NAME = `nfc-${SITE_COMPAT}-compat-fixture`;
+  const REQUESTED_COMPAT = QUERY.get('siteCompat');
+  const SITE_COMPAT = ['chat', 'integrated-space'].includes(REQUESTED_COMPAT)
+    ? REQUESTED_COMPAT
+    : 'gmail';
+  const ADAPTER_SITE = SITE_COMPAT === 'chat' ? 'chat' : 'gmail';
+  const FRAME_COMPAT_NAME = `nfc-${ADAPTER_SITE}-compat-fixture`;
   const NFD_NAME = '\u1112\u1161\u11ab\u1100\u1173\u11af-\u1110\u1166\u1109\u1173\u1110\u1173.txt';
   const NFC_NAME = NFD_NAME.normalize('NFC');
   const FIXED_LAST_MODIFIED = 1700000100000;
@@ -559,22 +563,59 @@
   }
 
   async function runChatSiblingInputCase() {
-    if (SITE_COMPAT !== 'chat') return { passed: true, skipped: true };
+    if (!['chat', 'integrated-space'].includes(SITE_COMPAT)) {
+      return { passed: true, skipped: true };
+    }
 
     const host = document.getElementById('compat-frame-host');
     const frame = document.createElement('iframe');
     frame.name = FRAME_COMPAT_NAME;
-    frame.title = 'Chat sibling file input fixture';
+    frame.title = 'Chat and integrated Space sibling file input fixture';
     frame.srcdoc = [
       '<!doctype html><meta charset="utf-8">',
-      '<section id="chat-pane">',
-      '  <div aria-label="Message"><div id="chat-target" role="textbox"></div></div>',
-      '  <input id="chat-file-input" type="file" multiple>',
+      '<main id="mail-shell">',
+      '  <section id="gmail-compose" role="dialog">',
+      '    <div id="gmail-drop-target" role="textbox" aria-label="Message body"></div>',
+      '    <input id="gmail-file" type="file" multiple>',
+      '  </section>',
+      '  <article data-topic-id="space-drop">',
+      '    <div aria-label="Message"><div id="space-drop-target" role="textbox"></div></div>',
+      '    <input id="space-drop-input" type="file" multiple>',
+      '  </article>',
+      '  <article data-topic-id="space-paste">',
+      '    <div aria-label="Message"><div id="space-paste-target" role="textbox"></div></div>',
+      '    <input id="space-paste-input" type="file" multiple>',
+      '  </article>',
+      '  <article data-topic-id="space-picker">',
+      '    <input id="space-picker-input" type="file" multiple>',
+      '  </article>',
+      '</main>',
+      '<section id="space-foreign-thread-shell">',
+      '  <article data-topic-id="space-missing-drop">',
+      '    <div aria-label="Message"><div id="space-missing-drop-target" role="textbox"></div></div>',
+      '  </article>',
+      '  <article data-topic-id="space-missing-paste">',
+      '    <div aria-label="Message"><div id="space-missing-paste-target" role="textbox"></div></div>',
+      '  </article>',
+      '  <article data-topic-id="space-other">',
+      '    <div aria-label="Message"><div role="textbox"></div></div>',
+      '    <input id="space-other-input" type="file" multiple>',
+      '  </article>',
       '</section>'
     ].join('');
-    const inputKey = 'chat-sibling-input';
-    const dropKey = 'chat-sibling-drop';
-    const rawDropKey = 'chat-sibling-raw-drop';
+    const dropInputKey = 'space-sibling-drop-input';
+    const pasteInputKey = 'space-sibling-paste-input';
+    const pickerInputKey = 'space-sibling-picker-input';
+    const gmailInputKey = 'integrated-gmail-drop-input';
+    const dropKey = 'space-sibling-drop';
+    const pasteKey = 'space-sibling-paste';
+    const rawDropKey = 'space-sibling-raw-drop';
+    const rawPasteKey = 'space-sibling-raw-paste';
+    const gmailDropKey = 'integrated-gmail-drop';
+    const gmailRawDropKey = 'integrated-gmail-raw-drop';
+    const missingDropKey = 'space-missing-drop';
+    const missingPasteKey = 'space-missing-paste';
+    const unexpectedKey = 'space-sibling-unexpected-input';
 
     try {
       const loaded = waitForFrameLoad(frame);
@@ -585,50 +626,281 @@
       const frameDocument = frame.contentDocument;
       if (!frameWindow || !frameDocument) throw new Error('iframe is inaccessible');
 
-      const target = frameDocument.getElementById('chat-target');
-      const input = frameDocument.getElementById('chat-file-input');
-      if (!target || !input) throw new Error('fixture elements are missing');
+      const dropTarget = frameDocument.getElementById('space-drop-target');
+      const pasteTarget = frameDocument.getElementById('space-paste-target');
+      const gmailDropTarget = frameDocument.getElementById('gmail-drop-target');
+      const missingDropTarget = frameDocument.getElementById('space-missing-drop-target');
+      const missingPasteTarget = frameDocument.getElementById('space-missing-paste-target');
+      const dropInput = frameDocument.getElementById('space-drop-input');
+      const pasteInput = frameDocument.getElementById('space-paste-input');
+      const pickerInput = frameDocument.getElementById('space-picker-input');
+      const gmailInput = frameDocument.getElementById('gmail-file');
+      const otherInput = frameDocument.getElementById('space-other-input');
+      if (
+        !dropTarget ||
+        !pasteTarget ||
+        !gmailDropTarget ||
+        !missingDropTarget ||
+        !missingPasteTarget ||
+        !dropInput ||
+        !pasteInput ||
+        !pickerInput ||
+        !gmailInput ||
+        !otherInput
+      ) {
+        throw new Error('fixture elements are missing');
+      }
 
-      frameWindow.addEventListener('input', (event) => {
-        if (event.target === input) record(inputKey, event, input.files);
-      }, true);
-      frameWindow.addEventListener('change', (event) => {
-        if (event.target === input) record(inputKey, event, input.files);
-      }, true);
+      const inputKeys = new Map([
+        [dropInput, dropInputKey],
+        [pasteInput, pasteInputKey],
+        [pickerInput, pickerInputKey],
+        [gmailInput, gmailInputKey]
+      ]);
+      for (const type of ['input', 'change']) {
+        frameWindow.addEventListener(type, (event) => {
+          const key = inputKeys.get(event.target);
+          if (key) {
+            record(key, event, event.target.files);
+          } else if (event.target === otherInput) {
+            record(unexpectedKey, event, event.target.files);
+          }
+        }, true);
+      }
       frameWindow.addEventListener('drop', (event) => {
-        if (event.target === target) {
+        if (event.target === dropTarget) {
           record(rawDropKey, event, event.dataTransfer?.files || []);
+        } else if (event.target === gmailDropTarget) {
+          record(gmailRawDropKey, event, event.dataTransfer?.files || []);
+        } else if (event.target === missingDropTarget) {
+          record(missingDropKey, event, event.dataTransfer?.files || []);
+        }
+      }, true);
+      frameWindow.addEventListener('paste', (event) => {
+        if (event.target === pasteTarget) {
+          record(rawPasteKey, event, event.clipboardData?.files || []);
+        } else if (event.target === missingPasteTarget) {
+          record(missingPasteKey, event, event.clipboardData?.files || []);
         }
       }, true);
 
-      const files = frameFiles(frameWindow);
-      const expectedFiles = normalizedDescription(files);
-      const transfer = new frameWindow.DataTransfer();
-      for (const file of files) transfer.items.add(file);
-      const event = new frameWindow.DragEvent('drop', {
+      const dropFiles = frameFiles(frameWindow);
+      const expectedDropFiles = normalizedDescription(dropFiles);
+      const dropTransfer = new frameWindow.DataTransfer();
+      for (const file of dropFiles) dropTransfer.items.add(file);
+      const dropEvent = new frameWindow.DragEvent('drop', {
         bubbles: true,
         cancelable: true,
         composed: true,
-        dataTransfer: transfer
+        dataTransfer: dropTransfer
       });
-      if (!event.dataTransfer) {
-        Object.defineProperty(event, 'dataTransfer', { value: transfer });
+      if (!dropEvent.dataTransfer) {
+        Object.defineProperty(dropEvent, 'dataTransfer', { value: dropTransfer });
       }
-      dispatchOriginal(dropKey, target, event);
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      dispatchOriginal(dropKey, dropTarget, dropEvent);
 
-      const inputRecords = eventRecords.get(inputKey) || [];
+      const pasteFiles = frameFiles(frameWindow);
+      const expectedPasteFiles = normalizedDescription(pasteFiles);
+      const pasteTransfer = new frameWindow.DataTransfer();
+      for (const file of pasteFiles) pasteTransfer.items.add(file);
+      let pasteEvent;
+      try {
+        pasteEvent = new frameWindow.ClipboardEvent('paste', {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          clipboardData: pasteTransfer
+        });
+      } catch (_) {
+        pasteEvent = new frameWindow.Event('paste', {
+          bubbles: true,
+          cancelable: true,
+          composed: true
+        });
+      }
+      if (!pasteEvent.clipboardData) {
+        Object.defineProperty(pasteEvent, 'clipboardData', { value: pasteTransfer });
+      }
+      dispatchOriginal(pasteKey, pasteTarget, pasteEvent);
+
+      const pickerFiles = frameFiles(frameWindow);
+      const expectedPickerFiles = normalizedDescription(pickerFiles);
+      const pickerTransfer = new frameWindow.DataTransfer();
+      for (const file of pickerFiles) pickerTransfer.items.add(file);
+      pickerInput.files = pickerTransfer.files;
+      dispatchOriginal(
+        `${pickerInputKey}-native-input`,
+        pickerInput,
+        new frameWindow.Event('input', { bubbles: true })
+      );
+      dispatchOriginal(
+        `${pickerInputKey}-native-change`,
+        pickerInput,
+        new frameWindow.Event('change', { bubbles: true })
+      );
+
+      const spaceFilesBeforeGmail = {
+        drop: describe(dropInput.files),
+        paste: describe(pasteInput.files),
+        picker: describe(pickerInput.files)
+      };
+      let expectedGmailFiles = [];
+      if (SITE_COMPAT === 'integrated-space') {
+        const gmailFiles = frameFiles(frameWindow);
+        expectedGmailFiles = normalizedDescription(gmailFiles);
+        const gmailTransfer = new frameWindow.DataTransfer();
+        for (const file of gmailFiles) gmailTransfer.items.add(file);
+        const gmailDropEvent = new frameWindow.DragEvent('drop', {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          dataTransfer: gmailTransfer
+        });
+        if (!gmailDropEvent.dataTransfer) {
+          Object.defineProperty(gmailDropEvent, 'dataTransfer', {
+            value: gmailTransfer
+          });
+        }
+        dispatchOriginal(gmailDropKey, gmailDropTarget, gmailDropEvent);
+      }
+
+      const missingDropFiles = frameFiles(frameWindow);
+      const missingDropTransfer = new frameWindow.DataTransfer();
+      for (const file of missingDropFiles) missingDropTransfer.items.add(file);
+      const expectedMissingDropFiles = describe(missingDropTransfer.files);
+      const missingDropEvent = new frameWindow.DragEvent('drop', {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        dataTransfer: missingDropTransfer
+      });
+      if (!missingDropEvent.dataTransfer) {
+        Object.defineProperty(missingDropEvent, 'dataTransfer', {
+          value: missingDropTransfer
+        });
+      }
+      dispatchOriginal(missingDropKey, missingDropTarget, missingDropEvent);
+
+      const missingPasteFiles = frameFiles(frameWindow);
+      const missingPasteTransfer = new frameWindow.DataTransfer();
+      for (const file of missingPasteFiles) missingPasteTransfer.items.add(file);
+      const expectedMissingPasteFiles = describe(missingPasteTransfer.files);
+      let missingPasteEvent;
+      try {
+        missingPasteEvent = new frameWindow.ClipboardEvent('paste', {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          clipboardData: missingPasteTransfer
+        });
+      } catch (_) {
+        missingPasteEvent = new frameWindow.Event('paste', {
+          bubbles: true,
+          cancelable: true,
+          composed: true
+        });
+      }
+      if (!missingPasteEvent.clipboardData) {
+        Object.defineProperty(missingPasteEvent, 'clipboardData', {
+          value: missingPasteTransfer
+        });
+      }
+      dispatchOriginal(missingPasteKey, missingPasteTarget, missingPasteEvent);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      const dropInputRecords = eventRecords.get(dropInputKey) || [];
+      const pasteInputRecords = eventRecords.get(pasteInputKey) || [];
+      const pickerInputRecords = eventRecords.get(pickerInputKey) || [];
+      const gmailInputRecords = eventRecords.get(gmailInputKey) || [];
       const rawDropRecords = eventRecords.get(rawDropKey) || [];
-      const outcome = dispatchOutcomes.get(dropKey);
+      const rawPasteRecords = eventRecords.get(rawPasteKey) || [];
+      const gmailRawDropRecords = eventRecords.get(gmailRawDropKey) || [];
+      const unexpectedRecords = eventRecords.get(unexpectedKey) || [];
+      const missingDropRecords = eventRecords.get(missingDropKey) || [];
+      const missingPasteRecords = eventRecords.get(missingPasteKey) || [];
+      const dropOutcome = dispatchOutcomes.get(dropKey);
+      const pasteOutcome = dispatchOutcomes.get(pasteKey);
+      const gmailOutcome = dispatchOutcomes.get(gmailDropKey);
+      const gmailSurfacePassed = SITE_COMPAT === 'integrated-space'
+        ? exactReplay(
+          gmailInputRecords,
+          expectedGmailFiles,
+          describe(gmailInput.files)
+        ) &&
+          gmailOutcome?.returned === false &&
+          gmailOutcome?.defaultPrevented === true &&
+          gmailRawDropRecords.length === 1 &&
+          gmailRawDropRecords[0].original === false &&
+          gmailRawDropRecords[0].files.length === 0 &&
+          identityAndMetadataMatch(
+            describe(dropInput.files),
+            spaceFilesBeforeGmail.drop
+          ) &&
+          identityAndMetadataMatch(
+            describe(pasteInput.files),
+            spaceFilesBeforeGmail.paste
+          ) &&
+          identityAndMetadataMatch(
+            describe(pickerInput.files),
+            spaceFilesBeforeGmail.picker
+          )
+        : gmailInputRecords.length === 0 &&
+          gmailRawDropRecords.length === 0 &&
+          gmailInput.files.length === 0;
       return {
         passed:
-          exactReplay(inputRecords, expectedFiles, describe(input.files)) &&
-          outcome?.returned === false &&
-          outcome?.defaultPrevented === true &&
-          rawDropRecords.length === 0,
-        inputRecords,
+          exactReplay(
+            dropInputRecords,
+            expectedDropFiles,
+            describe(dropInput.files)
+          ) &&
+          exactReplay(
+            pasteInputRecords,
+            expectedPasteFiles,
+            describe(pasteInput.files)
+          ) &&
+          exactPickerDelivery(
+            pickerInputRecords,
+            expectedPickerFiles,
+            dispatchOutcomes.get(`${pickerInputKey}-native-input`),
+            dispatchOutcomes.get(`${pickerInputKey}-native-change`),
+            describe(pickerInput.files)
+          ) &&
+          dropOutcome?.returned === false &&
+          dropOutcome?.defaultPrevented === true &&
+          pasteOutcome?.returned === false &&
+          pasteOutcome?.defaultPrevented === true &&
+          rawDropRecords.length === 0 &&
+          rawPasteRecords.length === 0 &&
+          gmailSurfacePassed &&
+          exactPassThrough(
+            missingDropRecords,
+            dispatchOutcomes.get(missingDropKey),
+            expectedMissingDropFiles
+          ) &&
+          exactPassThrough(
+            missingPasteRecords,
+            dispatchOutcomes.get(missingPasteKey),
+            expectedMissingPasteFiles
+          ) &&
+          unexpectedRecords.length === 0 &&
+          otherInput.files.length === 0,
+        dropInputRecords,
+        pasteInputRecords,
+        pickerInputRecords,
+        gmailInputRecords,
         rawDropRecords,
-        outcome
+        rawPasteRecords,
+        gmailRawDropRecords,
+        missingDropRecords,
+        missingPasteRecords,
+        unexpectedRecords,
+        dropOutcome,
+        pasteOutcome,
+        gmailOutcome,
+        gmailSurfacePassed,
+        gmailInputFiles: describe(gmailInput.files),
+        otherInputFiles: describe(otherInput.files)
       };
     } catch (error) {
       return {
@@ -826,7 +1098,7 @@
         (dispatchOutcomes.get('nfd-paste')?.defaultPrevented === true) &&
         rawPasteRecords.length === 0,
       siteDropOverlayBehavior:
-        SITE_COMPAT === 'gmail'
+        ADAPTER_SITE === 'gmail'
           ? cleanupDropRecords.length === 1 &&
             cleanupDropRecords[0].original === false &&
             cleanupDropRecords[0].files.length === 0
@@ -900,6 +1172,7 @@
     const summary = {
       status: failedAssertions.length === 0 ? 'PASS' : 'FAIL',
       siteCompat: SITE_COMPAT,
+      adapterSite: ADAPTER_SITE,
       assertions,
       failedAssertions,
       frameChecks,

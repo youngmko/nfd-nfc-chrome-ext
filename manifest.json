@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Universal Unicode Filename NFD→NFC Normalizer",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "minimum_chrome_version": "119",
   "description": "웹사이트 파일 업로드 시 유니코드 파일명을 NFD에서 NFC로 안전하게 정규화합니다.",
   "icons": {

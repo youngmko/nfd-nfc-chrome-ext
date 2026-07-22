@@ -11,7 +11,7 @@ Gmail과 Google Chat을 포함한 특정 사이트 전용 구현이 아닙니다
 - 네이티브 form 제출과 `formdata` 이벤트
 - 페이지 코드의 `FormData.append()` 및 `FormData.set()`
 - same-origin·cross-origin·`about:blank`·`srcdoc`·`blob:`·sandbox iframe
-- Gmail·Google Chat의 파일 선택, 드롭, 붙여넣기 ingress와 동일한 표준 업로드 API를 사용하는 웹 애플리케이션
+- Gmail·Google Chat·Google Space의 파일 선택, 드롭, 붙여넣기 ingress와 동일한 표준 업로드 API를 사용하는 웹 애플리케이션
 
 파일 내용, MIME type, `lastModified`, 파일 순서와 개수는 유지하고 이름에만 `String.prototype.normalize("NFC")`를 적용합니다. 앞뒤 공백을 제거하거나 이름을 중복 제거하지 않습니다.
 
@@ -42,7 +42,7 @@ Chrome 119 이상 또는 같은 Chromium 기반의 최신 Microsoft Edge가 필�
 | `content/formdata-normalizer.js` | 네이티브 form의 `formdata` 이벤트를 제출 직전에 검증·정규화 |
 | `content/formdata-main.js` | 페이지 main world의 `FormData.append/set`으로 직접 추가되는 File·filename 처리 |
 
-각 스크립트는 모든 프레임에서 `document_start`에 주입됩니다. Gmail/Chat 호환 계층은 `core.js` 다음, 범용 input 계층보다 먼저 설치됩니다. Gmail은 작성 dialog 안에서만 input을 찾고, Chat은 textbox의 조상 중 다른 thread가 섞이기 전 가장 가까운 유일 input을 선택합니다. 비파일 drag, 이미 NFC인 파일, 폴더 업로드, 대상 작성 영역의 input을 유일하게 결정할 수 없는 경우, 할당 검증 실패는 차단하지 않습니다. 여러 작성 창 사이에서 전역 input을 임의 선택하지 않으므로 Gmail의 수신자 칩 이동과 일반 편집 동작도 그대로 유지됩니다.
+각 스크립트는 모든 프레임에서 `document_start`에 주입됩니다. Gmail/Chat 호환 계층은 `core.js` 다음, 범용 input 계층보다 먼저 설치됩니다. Gmail 작성 dialog는 그 내부에서만 input을 찾습니다. Chat과 Space는 `chat.google.com`뿐 아니라 `mail.google.com/chat` 및 Gmail 안의 Chat형 DOM도 판별하고, textbox의 조상 중 다른 thread가 섞이기 전 가장 가까운 유일 input을 선택합니다. 비파일 drag, 이미 NFC인 파일, 폴더 업로드, 대상 작성 영역의 input을 유일하게 결정할 수 없는 경우, 할당 검증 실패는 차단하지 않습니다. 여러 작성 창 사이에서 전역 input을 임의 선택하지 않으므로 Gmail의 수신자 칩 이동과 일반 편집 동작도 그대로 유지됩니다.
 
 ## 권한과 개인정보
 
@@ -68,7 +68,7 @@ Chrome 119 이상 또는 같은 Chromium 기반의 최신 Microsoft Edge가 필�
 python3 tests/server.py
 ```
 
-확장을 로드한 Chrome과 Edge에서 `http://127.0.0.1:8765/`을 열어 수동 검사하거나, `?autorun=1`을 붙여 합성 스모크 테스트를 실행할 수 있습니다. 자동 검사는 19개 업로드 경로와 57개 multipart file part를 검증합니다. 즉시 소비 회귀는 Gmail mode의 `http://127.0.0.1:8765/compat.html?siteCompat=gmail&autorun=1`과 Chat mode의 `http://127.0.0.1:8765/compat.html?siteCompat=chat&autorun=1`에서 각각 17개 계약을 검증합니다. 자세한 항목과 보안 특성은 [tests/README.md](tests/README.md)를 참고하세요.
+확장을 로드한 Chrome과 Edge에서 `http://127.0.0.1:8765/`을 열어 수동 검사하거나, `?autorun=1`을 붙여 합성 스모크 테스트를 실행할 수 있습니다. 자동 검사는 19개 업로드 경로와 57개 multipart file part를 검증합니다. 즉시 소비 회귀는 Gmail, standalone Chat, Gmail 통합 Space mode에서 각각 17개 계약을 검증합니다. 실행 URL은 [tests/README.md](tests/README.md)를 참고하세요.
 
 ## 프로젝트 구조
 

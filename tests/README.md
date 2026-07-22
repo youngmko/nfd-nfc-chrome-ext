@@ -29,7 +29,13 @@ python3 tests/server.py --ports 8875 8876
 
 빠른 회귀 검사는 `http://127.0.0.1:8765/?autorun=1`에서 실행할 수 있습니다. 페이지 맨 위의 `autorun-summary`가 `PASS`인지 확인합니다. 자동 검사는 일반·동적·multiple·Shadow DOM input, 폴더 fail-open, 네이티브 form, 이벤트만 사용하는 `formdata`, `append/set`, custom drop/paste 통과, API 호환성, 모든 iframe fixture와 로컬 multipart 응답을 한 번에 검증합니다. 현재 PASS 기준은 19개 업로드 응답과 57개 multipart file part이며, 모든 경로가 모인 뒤 1초 동안 추가 결과나 이벤트가 없는 경우에만 판정을 확정합니다.
 
-Gmail/Chat 전용 ingress 회귀 검사는 Gmail mode의 `http://127.0.0.1:8765/compat.html?siteCompat=gmail&autorun=1`과 Chat mode의 `http://127.0.0.1:8765/compat.html?siteCompat=chat&autorun=1`에서 각각 실행합니다. 이 페이지는 원 `change/drop/paste`의 File을 즉시 소비하는 앱을 모사합니다. 파일 선택에서는 원 `input`이 NFC FileList와 함께 유지되고 원 `change`가 합성 change로 한 번 교체되는지 확인하며, change-only 경로도 합성 `input/change` 한 쌍으로 재전달되는지 검사합니다. file drop/paste에서는 원 이벤트의 기본 동작이 취소되고 NFC `input/change`가 한 번씩 전달되는지 검사합니다. 이미 NFC인 파일, 비파일 drop, 텍스트 paste, 폴더 파일, 모호하거나 다른 작성 창에만 있는 input은 원 이벤트와 File identity·순서·메타데이터를 유지하는지도 검증합니다. 각 mode의 PASS 기준은 17개 계약이며 Gmail의 empty drop 오버레이 정리, Chat의 no-cleanup과 textbox/input sibling topology를 따로 확인합니다.
+Gmail/Chat/Space ingress 회귀 검사는 다음 세 mode에서 각각 실행합니다.
+
+- Gmail: `http://127.0.0.1:8765/compat.html?siteCompat=gmail&autorun=1`
+- standalone Chat: `http://127.0.0.1:8765/compat.html?siteCompat=chat&autorun=1`
+- `mail.google.com` 통합 Space topology: `http://127.0.0.1:8765/compat.html?siteCompat=integrated-space&autorun=1`
+
+이 페이지는 원 `change/drop/paste`의 File을 즉시 소비하는 앱을 모사합니다. 파일 선택에서는 원 `input`이 NFC FileList와 함께 유지되고 원 `change`가 합성 change로 한 번 교체되는지 확인하며, change-only 경로도 합성 `input/change` 한 쌍으로 재전달되는지 검사합니다. file drop/paste에서는 원 이벤트의 기본 동작이 취소되고 NFC `input/change`가 한 번씩 전달되는지 검사합니다. 이미 NFC인 파일, 비파일 drop, 텍스트 paste, 폴더 파일, 모호하거나 다른 작성 창에만 있는 input은 원 이벤트와 File identity·순서·메타데이터를 유지하는지도 검증합니다. 각 mode의 PASS 기준은 17개 계약입니다. Gmail의 empty drop 오버레이 정리, standalone Chat의 no-cleanup, Gmail origin에서 동작하는 Space의 textbox/input sibling topology를 따로 확인합니다.
 
 일반 fixture listener보다 앞선 `<head>` inline capture listener와 `srcdoc`/`blob:` 내부 inline capture listener도 결과를 기록합니다. 따라서 `document_start` 호환 계층보다 페이지 listener가 먼저 NFD File을 소비하는 주입 순서 회귀, 합성 input/change 사이의 File 객체·순서 변경, 최종 input FileList 불일치도 실패로 판정합니다.
 
