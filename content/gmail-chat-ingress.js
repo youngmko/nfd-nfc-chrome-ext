@@ -165,11 +165,18 @@
       container && container !== document.body && container !== document.documentElement;
       container = container.parentElement
     ) {
-      if (hasForeignChatScope(container, anchor)) return null;
+      if (hasForeignChatScope(container, anchor)) break;
       const inputs = eligibleFileInputs(container);
       if (inputs.length > 0) return uniqueFileInput(inputs);
     }
-    return null;
+
+    // In the production Chat/Space DOM the shared hidden upload input can live
+    // outside the message/thread subtree. Historical messages therefore enter
+    // the ancestor tree before the input does. v1.3 handled that layout with a
+    // document fallback. Keep the fallback safe by accepting it only when the
+    // upload input is unambiguous (including one `multiple` upload input among
+    // unrelated single-file pickers such as avatar inputs).
+    return uniqueFileInput(eligibleFileInputs(document));
   }
 
   function eventUsesChatTopology(fromElement) {
