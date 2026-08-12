@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>ChatGPT drop ingress 호환성 검증</title>
+    <title>ChatGPT 파일 ingress 호환성 검증</title>
     <link rel="stylesheet" href="/fixture.css">
     <script>
       (() => {
@@ -50,7 +50,7 @@
     <header class="page-header">
       <div>
         <p class="eyebrow">LOCAL CHATGPT-LIKE FIXTURE</p>
-        <h1>ChatGPT drop ingress 호환성 검증</h1>
+        <h1>ChatGPT 파일 ingress 호환성 검증</h1>
       </div>
       <button type="button" id="run-tests">테스트 실행</button>
     </header>
@@ -59,7 +59,8 @@
       <section class="notice">
         <p>
           <code>drop</code>의 <code>DataTransfer</code>를 즉시 소비하는
-          ChatGPT형 업로드 경로를 모사합니다.
+          경로와 <code>FileSystemFileHandle.getFile()</code>을 직접 소비하는
+          ChatGPT형 파일 선택 경로를 모사합니다.
         </p>
       </section>
 
@@ -87,6 +88,16 @@
         <section class="card">
           <h2>교체 불가능한 이벤트</h2>
           <div id="sealed-zone" class="drop-zone">비확장 이벤트 fail-open 대상</div>
+        </section>
+
+        <section class="card">
+          <h2>File System Access 파일 선택</h2>
+          <p>Origin Private File System의 NFD handle에서 NFC File이 반환되는지 검사합니다.</p>
+        </section>
+
+        <section class="card">
+          <h2>ChatGPT 공통 파일명 읽기</h2>
+          <p><code>File.name</code>과 암시적 multipart filename이 모두 NFC인지 검사합니다.</p>
         </section>
       </div>
 

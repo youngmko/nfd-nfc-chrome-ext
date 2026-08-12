@@ -79,6 +79,162 @@
 
   if (!isChatGptDocument()) return;
 
+  function installFileHandleNormalizer() {
+    const BlobConstructor = globalThis.Blob;
+    const FileConstructor = globalThis.File;
+    const FileSystemFileHandleConstructor = globalThis.FileSystemFileHandle;
+    const PromiseConstructor = globalThis.Promise;
+
+    if (
+      typeof BlobConstructor !== 'function' ||
+      typeof FileConstructor !== 'function' ||
+      typeof FileSystemFileHandleConstructor !== 'function' ||
+      typeof PromiseConstructor !== 'function'
+    ) {
+      return;
+    }
+
+    const getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
+    const defineProperty = Object.defineProperty;
+    const reflectApply = Reflect.apply;
+    const normalizeString = String.prototype.normalize;
+    const marker = Symbol.for(
+      'nfd-nfc-chrome-ext.chatgpt-file-handle-normalizer'
+    );
+    const prototype = FileSystemFileHandleConstructor.prototype;
+    const getFileDescriptor = getOwnPropertyDescriptor(prototype, 'getFile');
+    const promiseThenDescriptor = getOwnPropertyDescriptor(
+      PromiseConstructor.prototype,
+      'then'
+    );
+    const fileNameGetter = getOwnPropertyDescriptor(
+      FileConstructor.prototype,
+      'name'
+    )?.get;
+    const fileLastModifiedGetter = getOwnPropertyDescriptor(
+      FileConstructor.prototype,
+      'lastModified'
+    )?.get;
+    const fileRelativePathGetter = getOwnPropertyDescriptor(
+      FileConstructor.prototype,
+      'webkitRelativePath'
+    )?.get;
+    const blobSizeGetter = getOwnPropertyDescriptor(
+      BlobConstructor.prototype,
+      'size'
+    )?.get;
+    const blobTypeGetter = getOwnPropertyDescriptor(
+      BlobConstructor.prototype,
+      'type'
+    )?.get;
+
+    if (
+      typeof normalizeString !== 'function' ||
+      !getFileDescriptor ||
+      typeof getFileDescriptor.value !== 'function' ||
+      (!getFileDescriptor.configurable && !getFileDescriptor.writable) ||
+      !promiseThenDescriptor ||
+      typeof promiseThenDescriptor.value !== 'function' ||
+      typeof fileNameGetter !== 'function' ||
+      typeof fileLastModifiedGetter !== 'function' ||
+      typeof blobSizeGetter !== 'function' ||
+      typeof blobTypeGetter !== 'function'
+    ) {
+      return;
+    }
+
+    const nativeGetFile = getFileDescriptor.value;
+    const nativePromiseThen = promiseThenDescriptor.value;
+    try {
+      if (nativeGetFile[marker]) return;
+    } catch (_) {
+      return;
+    }
+
+    function normalizeFile(file) {
+      try {
+        const name = reflectApply(fileNameGetter, file, []);
+        const normalizedName = reflectApply(normalizeString, name, ['NFC']);
+        if (normalizedName === name) return file;
+
+        const relativePath = typeof fileRelativePathGetter === 'function'
+          ? reflectApply(fileRelativePathGetter, file, [])
+          : '';
+        if (relativePath) return file;
+
+        const size = reflectApply(blobSizeGetter, file, []);
+        const type = reflectApply(blobTypeGetter, file, []);
+        const lastModified = reflectApply(fileLastModifiedGetter, file, []);
+        const normalized = new FileConstructor([file], normalizedName, {
+          type,
+          lastModified
+        });
+
+        if (
+          reflectApply(fileNameGetter, normalized, []) !== normalizedName ||
+          reflectApply(blobSizeGetter, normalized, []) !== size ||
+          reflectApply(blobTypeGetter, normalized, []) !== type ||
+          reflectApply(fileLastModifiedGetter, normalized, []) !== lastModified ||
+          (
+            typeof fileRelativePathGetter === 'function' &&
+            reflectApply(fileRelativePathGetter, normalized, [])
+          )
+        ) {
+          return file;
+        }
+        return normalized;
+      } catch (_) {
+        // A fulfilled native getFile() must stay fulfilled if inspection or
+        // rebuilding is unavailable. ChatGPT receives the untouched File.
+        return file;
+      }
+    }
+
+    const wrappers = {
+      getFile() {
+        const promise = reflectApply(nativeGetFile, this, arguments);
+        try {
+          return reflectApply(nativePromiseThen, promise, [normalizeFile]);
+        } catch (_) {
+          return promise;
+        }
+      }
+    };
+    const getFile = wrappers.getFile;
+
+    try {
+      defineProperty(getFile, marker, { value: true });
+      defineProperty(prototype, 'getFile', {
+        value: getFile,
+        configurable: getFileDescriptor.configurable,
+        enumerable: getFileDescriptor.enumerable,
+        writable: getFileDescriptor.writable
+      });
+      if (getOwnPropertyDescriptor(prototype, 'getFile')?.value !== getFile) {
+        throw new TypeError('FileSystemFileHandle.getFile wrapper mismatch');
+      }
+      defineProperty(globalThis, marker, {
+        value: true,
+        configurable: false,
+        enumerable: false,
+        writable: false
+      });
+    } catch (_) {
+      try {
+        if (getOwnPropertyDescriptor(prototype, 'getFile')?.value === getFile) {
+          defineProperty(prototype, 'getFile', getFileDescriptor);
+        }
+      } catch (_) {
+        // Leave the native method intact whenever installation cannot finish.
+      }
+    }
+  }
+
+  // ChatGPT enables the File System Access picker on Chromium. That path does
+  // not create a file input event, so normalize the File fulfilled by the
+  // native handle before the application stores it.
+  installFileHandleNormalizer();
+
   const BlobConstructor = globalThis.Blob;
   const DataTransferConstructor = globalThis.DataTransfer;
   const DataTransferItemConstructor = globalThis.DataTransferItem;

@@ -335,6 +335,230 @@
     );
   }
 
+  async function runFileHandlePickerCheck() {
+    const marker = Symbol.for(
+      'nfd-nfc-chrome-ext.chatgpt-file-handle-normalizer'
+    );
+    const payload = 'chatgpt-picker-payload';
+    let root = null;
+    let nativeFrame = null;
+
+    try {
+      if (
+        !globalThis.isSecureContext ||
+        typeof FileSystemFileHandle !== 'function' ||
+        typeof navigator.storage?.getDirectory !== 'function'
+      ) {
+        return {
+          passed: false,
+          reason: 'File System Access API is unavailable'
+        };
+      }
+
+      root = await navigator.storage.getDirectory();
+      try {
+        await root.removeEntry(NFD_NAME);
+      } catch (_) {
+        // A previous interrupted fixture run may not have left an entry.
+      }
+
+      const handle = await root.getFileHandle(NFD_NAME, { create: true });
+      const writable = await handle.createWritable();
+      await writable.write(new Blob([payload], { type: 'text/plain' }));
+      await writable.close();
+
+      nativeFrame = document.createElement('iframe');
+      nativeFrame.hidden = true;
+      await new Promise((resolve, reject) => {
+        nativeFrame.addEventListener('load', resolve, { once: true });
+        nativeFrame.addEventListener('error', reject, { once: true });
+        nativeFrame.srcdoc = '<!doctype html><title>native handle realm</title>';
+        document.body.append(nativeFrame);
+      });
+
+      const nativeWindow = nativeFrame.contentWindow;
+      const nativeGetFile = nativeWindow && Object.getOwnPropertyDescriptor(
+        nativeWindow.FileSystemFileHandle.prototype,
+        'getFile'
+      )?.value;
+      const nativeFileNameGetter = nativeWindow && Object.getOwnPropertyDescriptor(
+        nativeWindow.File.prototype,
+        'name'
+      )?.get;
+      if (
+        typeof nativeGetFile !== 'function' ||
+        typeof nativeFileNameGetter !== 'function'
+      ) {
+        throw new TypeError('Native file methods are unavailable');
+      }
+
+      const rawFile = await Reflect.apply(nativeGetFile, handle, []);
+      const file = await handle.getFile();
+      const rawFileName = Reflect.apply(nativeFileNameGetter, rawFile, []);
+      const fileInternalName = Reflect.apply(nativeFileNameGetter, file, []);
+      const rawDescription = (await describeFiles([rawFile]))[0];
+      const description = (await describeFiles([file]))[0];
+      const passed = Boolean(
+        globalThis[marker] &&
+        FileSystemFileHandle.prototype.getFile[marker] &&
+        !nativeWindow[marker] &&
+        handle.name === NFD_NAME &&
+        rawFileName === NFD_NAME &&
+        fileInternalName === NFC_NAME &&
+        rawDescription.name === NFC_NAME &&
+        description.name === NFC_NAME &&
+        rawDescription.size === payload.length &&
+        rawDescription.type === 'text/plain' &&
+        rawDescription.relativePath === '' &&
+        rawDescription.content === payload &&
+        rawDescription.lastModified > 0 &&
+        description.size === rawDescription.size &&
+        description.type === rawDescription.type &&
+        description.lastModified === rawDescription.lastModified &&
+        description.relativePath === rawDescription.relativePath &&
+        description.content === rawDescription.content
+      );
+
+      return {
+        passed,
+        handleName: handle.name,
+        rawFileName,
+        fileInternalName,
+        nativeFile: rawDescription,
+        file: description
+      };
+    } catch (error) {
+      return {
+        passed: false,
+        reason: String(error)
+      };
+    } finally {
+      if (nativeFrame) nativeFrame.remove();
+      if (root) {
+        try {
+          await root.removeEntry(NFD_NAME);
+        } catch (_) {
+          // Origin-private fixture data is best-effort cleanup only.
+        }
+      }
+    }
+  }
+
+  async function runFileNameFacadeCheck(sourceFiles) {
+    const marker = Symbol.for(
+      'nfd-nfc-chrome-ext.chatgpt-file-name-normalizer'
+    );
+    let nativeFrame = null;
+
+    try {
+      nativeFrame = document.createElement('iframe');
+      nativeFrame.hidden = true;
+      await new Promise((resolve, reject) => {
+        nativeFrame.addEventListener('load', resolve, { once: true });
+        nativeFrame.addEventListener('error', reject, { once: true });
+        nativeFrame.srcdoc = '<!doctype html><title>native File.name realm</title>';
+        document.body.append(nativeFrame);
+      });
+
+      const nativeWindow = nativeFrame.contentWindow;
+      const nativeDescriptor = nativeWindow && Object.getOwnPropertyDescriptor(
+        nativeWindow.File.prototype,
+        'name'
+      );
+      const descriptor = Object.getOwnPropertyDescriptor(File.prototype, 'name');
+      if (
+        typeof nativeDescriptor?.get !== 'function' ||
+        typeof descriptor?.get !== 'function'
+      ) {
+        throw new TypeError('File.name getter is unavailable');
+      }
+
+      const source = new File(['file-name-facade-payload'], NFD_NAME, {
+        type: 'text/plain',
+        lastModified: 1700000000404
+      });
+      const sourceRawName = Reflect.apply(nativeDescriptor.get, source, []);
+      const sourceVisibleName = source.name;
+      const sourceTransferRawNames = sourceFiles.map((file) => (
+        Reflect.apply(nativeDescriptor.get, file, [])
+      ));
+
+      const formData = new FormData();
+      formData.append('file', source);
+      const stored = formData.get('file');
+      const storedRawName = Reflect.apply(nativeDescriptor.get, stored, []);
+      const multipart = await new Response(formData).text();
+      const multipartHasNfcFilename = multipart.includes(
+        `filename="${NFC_NAME}"`
+      );
+      const multipartHasNfdFilename = multipart.includes(
+        `filename="${NFD_NAME}"`
+      );
+
+      const directory = new File(['directory-payload'], NFD_NAME, {
+        type: 'text/plain',
+        lastModified: 1700000000505
+      });
+      Object.defineProperty(directory, 'webkitRelativePath', {
+        configurable: true,
+        value: `\u1111\u1169\u11af\u1103\u1165/${NFD_NAME}`
+      });
+
+      let illegalReceiverThrows = false;
+      try {
+        Reflect.apply(descriptor.get, {}, []);
+      } catch (error) {
+        illegalReceiverThrows = error instanceof TypeError;
+      }
+
+      const passed = Boolean(
+        globalThis[marker] &&
+        descriptor.get[marker] &&
+        !nativeWindow[marker] &&
+        descriptor.enumerable === nativeDescriptor.enumerable &&
+        descriptor.configurable === nativeDescriptor.configurable &&
+        descriptor.set === nativeDescriptor.set &&
+        descriptor.get.name === 'get name' &&
+        descriptor.get.length === 0 &&
+        sourceRawName === NFD_NAME &&
+        sourceVisibleName === NFC_NAME &&
+        JSON.stringify(sourceTransferRawNames) === JSON.stringify([
+          NFD_NAME,
+          NFC_NAME,
+          PADDED_NFD_NAME
+        ]) &&
+        stored instanceof File &&
+        stored !== source &&
+        storedRawName === NFC_NAME &&
+        stored.name === NFC_NAME &&
+        multipartHasNfcFilename &&
+        !multipartHasNfdFilename &&
+        directory.name === NFD_NAME &&
+        illegalReceiverThrows
+      );
+
+      return {
+        passed,
+        sourceRawName,
+        sourceVisibleName,
+        sourceTransferRawNames,
+        storedRawName,
+        storedVisibleName: stored?.name || null,
+        multipartHasNfcFilename,
+        multipartHasNfdFilename,
+        directoryVisibleName: directory.name,
+        illegalReceiverThrows
+      };
+    } catch (error) {
+      return {
+        passed: false,
+        reason: String(error)
+      };
+    } finally {
+      if (nativeFrame) nativeFrame.remove();
+    }
+  }
+
   function reset() {
     EARLY_RECORDS.length = 0;
     targetRecords.clear();
@@ -380,6 +604,10 @@
     Object.preventExtensions(sealedEvent);
     dispatch('sealed', 'sealed-zone', sealedEvent);
 
+    const [fileHandlePickerCheck, fileNameFacadeCheck] = await Promise.all([
+      runFileHandlePickerCheck(),
+      runFileNameFacadeCheck(nfdTransferBefore.files.map((entry) => entry.file))
+    ]);
     await Promise.all(pendingConsumers);
     if (currentRun !== runSequence) return;
 
@@ -496,9 +724,11 @@
       originalDataTransferRemainsUntouched: Boolean(
         transferCaptureMatches(nfdTransferAfter, nfdTransferBefore) &&
         identitiesMatch(originalNfd, await describeFiles(nfdTransfer.files)) &&
-        originalNfd[0].name === NFD_NAME &&
+        JSON.stringify(fileNameFacadeCheck.sourceTransferRawNames) ===
+          JSON.stringify([NFD_NAME, NFC_NAME, PADDED_NFD_NAME]) &&
+        originalNfd[0].name === NFC_NAME &&
         originalNfd[1].name === NFC_NAME &&
-        originalNfd[2].name === PADDED_NFD_NAME
+        originalNfd[2].name === `  ${NFC_NAME}  `
       ),
       nfcDropPassesThrough: exactPassThrough({
         targetId: 'nfc-zone',
@@ -532,7 +762,7 @@
       }) && metadataMatches(originalDirectory, finalDirectory) &&
         finalDirectory[0].relativePath.length > 0 &&
         finalDirectory[0].name === NFD_NAME,
-      unavailableEventShadowFailsOpen: exactPassThrough({
+      unavailableEventShadowKeepsIdentityAndExposesNfcName: exactPassThrough({
         targetId: 'sealed-zone',
         event: sealedEvent,
         transfer: sealedTransfer,
@@ -542,7 +772,9 @@
         finalFiles: finalSealed,
         outcome: dispatchOutcomes.get('sealed')
       }) && metadataMatches(originalSealed, finalSealed) &&
-        finalSealed[0].name === NFD_NAME
+        finalSealed[0].name === NFC_NAME,
+      fileSystemPickerReturnsNfcFile: fileHandlePickerCheck.passed,
+      fileNameReadsAndImplicitMultipartUseNfc: fileNameFacadeCheck.passed
     };
 
     const failedAssertions = Object.entries(assertions)
@@ -558,7 +790,9 @@
         selectedFiles: selectedNfd,
         sourceItems: sourceItemShape,
         pageItems: targetItemShape
-      }
+      },
+      fileSystemPicker: fileHandlePickerCheck,
+      fileNameFacade: fileNameFacadeCheck
     };
 
     document.getElementById('chatgpt-compat-summary').textContent =
