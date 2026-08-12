@@ -41,7 +41,7 @@ ChatGPT처럼 drop 이벤트 또는 File System Access picker의 File을 즉시 
 
 - ChatGPT: `http://127.0.0.1:8765/chatgpt-compat.html?siteCompat=chatgpt&autorun=1`
 
-이 fixture는 원 `DragEvent`의 identity, `isTrusted`, target과 전파를 유지하면서 가장 이른 page-world capture listener부터 NFC File을 읽는지 확인합니다. `dataTransfer.files`, `items[].getAsFile()` 및 File System Access API가 handle을 제공하지 않을 때의 `getAsFile()` fallback 결과가 같아야 하며, 파일 내용·순서·공백·MIME type·`lastModified`, 문자열 item과 drag effect도 보존해야 합니다. 원 DataTransfer는 손대지 않고, 이미 NFC인 파일·비파일·폴더·교체할 수 없는 이벤트는 완전히 통과해야 합니다. 또한 Origin Private File System에 NFD 이름으로 만든 handle의 `getFile()`이 내용·MIME type·수정 시각을 유지한 NFC File을 반환하는지, ChatGPT의 공통 `File.name` 읽기와 암시적 multipart filename이 NFC인지까지 포함해 PASS 기준은 11개 계약입니다.
+이 fixture는 원 `DragEvent`의 identity, `isTrusted`, target과 전파를 유지하면서 가장 이른 page-world capture listener부터 NFC File을 읽는지 확인합니다. `dataTransfer.files`, `items[].getAsFile()` 및 File System Access API가 handle을 제공하지 않을 때의 `getAsFile()` fallback 결과가 같아야 하며, 파일 내용·순서·공백·MIME type·`lastModified`, 문자열 item과 drag effect도 보존해야 합니다. 원 DataTransfer는 손대지 않고, 이미 NFC인 파일·비파일·폴더·교체할 수 없는 이벤트는 완전히 통과해야 합니다. 또한 Origin Private File System에 NFD 이름으로 만든 handle의 `getFile()`이 내용·MIME type·수정 시각을 유지한 NFC File을 반환하는지, ChatGPT의 공통 `File.name` 읽기와 암시적 multipart filename이 NFC인지, 완료 스트림의 `extra.library_file_name`이 NFC인지까지 포함해 PASS 기준은 12개 계약입니다.
 
 일반 fixture listener보다 앞선 `<head>` inline capture listener와 `srcdoc`/`blob:` 내부 inline capture listener도 결과를 기록합니다. 따라서 `document_start` 호환 계층보다 페이지 listener가 먼저 NFD File을 소비하는 주입 순서 회귀, 합성 input/change 사이의 File 객체·순서 변경, 최종 input FileList 불일치도 실패로 판정합니다.
 
@@ -62,6 +62,7 @@ ChatGPT처럼 drop 이벤트 또는 File System Access picker의 File을 즉시 
 | ChatGPT drop ingress | 원 drop 이벤트를 재발행하지 않고 page-world의 `event.dataTransfer` 소비자가 NFC File과 보존된 문자열 item·메타데이터를 읽는지 확인 |
 | ChatGPT File System picker | NFD `FileSystemFileHandle`의 identity와 이름은 유지하면서 `getFile()` 성공값만 검증된 NFC File로 교체하는지 확인 |
 | ChatGPT 공통 filename | 원 File identity를 유지한 일반 `File.name` 읽기와 암시적 `FormData.append()`의 내부 filename이 NFC인지 확인 |
+| ChatGPT 완료 filename | reviver 없는 `JSON.parse()`의 정확한 `extra.library_file_name`만 NFC화하고 완료 첨부명에 전달하는지 확인 |
 | ChatGPT pass-through | NFC·비파일·폴더 drop과 event shadow 실패가 원 이벤트, DataTransfer, File identity를 유지하는지 확인 |
 | iframe | same-origin, 다른 loopback origin, `about:blank`, `srcdoc`, `blob:`, opaque sandbox에서 각 이벤트 횟수·파일 개수·이름·메타데이터 확인 |
 | open shadow | composed path를 통해 NFC 이름을 관찰하는지 확인 |

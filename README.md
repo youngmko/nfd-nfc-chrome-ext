@@ -14,6 +14,7 @@ Gmail과 Google Chat을 포함한 특정 사이트 전용 구현이 아닙니다
 - Gmail·Google Chat·Google Space의 파일 선택, 드롭, 붙여넣기 ingress와 동일한 표준 업로드 API를 사용하는 웹 애플리케이션
 - ChatGPT의 파일 드롭 및 File System Access 파일 선택 ingress
 - ChatGPT가 업로드 상태·요청 메타데이터를 만들 때 읽는 `File.name`
+- ChatGPT 업로드 완료 스트림의 `extra.library_file_name` 메타데이터
 
 파일 내용, MIME type, `lastModified`, 파일 순서와 개수는 유지하고 이름에만 `String.prototype.normalize("NFC")`를 적용합니다. 앞뒤 공백을 제거하거나 이름을 중복 제거하지 않습니다.
 
@@ -24,6 +25,8 @@ ChatGPT 파일 드롭은 페이지가 원 File을 저장하기 전 MAIN world의
 ChatGPT가 Chromium의 `showOpenFilePicker()`로 파일을 선택하면 `<input type="file">` 이벤트가 발생하지 않습니다. 이 호환 계층은 원 `FileSystemFileHandle`과 권한을 유지한 채 `getFile()`이 성공해 반환한 File만 검사합니다. 이름이 바뀔 때만 내용, MIME type과 `lastModified`를 보존한 NFC File을 반환하며, 이미 NFC인 결과, 취소·거부 또는 검사·복제 실패는 기존 성공값이나 오류를 유지합니다.
 
 ChatGPT의 선택·드롭 구현이 별도 realm이나 저장해 둔 네이티브 API로 ingress 계층을 우회하더라도, 페이지가 업로드 칩과 JSON 메타데이터를 만들며 읽는 `File.name`은 NFC로 노출합니다. 이 getter 계층은 `FormData.append/set` 계층 뒤에 설치되므로, multipart의 브라우저 내부 filename slot도 원 NFD를 감지해 NFC File로 교체할 수 있습니다. File 객체와 내용은 바꾸지 않으며 폴더의 상대 경로가 있으면 이름도 원문 그대로 보입니다.
+
+ChatGPT는 업로드 중에는 `File.name`을 표시하지만 완료 후 서버 스트림의 `extra.library_file_name`으로 첨부명을 다시 덮어쓸 수 있습니다. ChatGPT 전용 응답 계층은 reviver 없는 `JSON.parse()` 결과가 이 정확한 own-property 구조를 가질 때만 해당 문자열을 NFC로 바꿉니다. 다른 JSON 값과 필드, 잘못된 JSON의 예외, 사용자 파일 내용은 건드리지 않습니다.
 
 폴더 업로드는 `webkitRelativePath`를 잃지 않도록 전체 선택을 정규화하지 않고 통과시킵니다.
 
@@ -47,6 +50,7 @@ Chrome 119 이상 또는 같은 Chromium 기반의 최신 Microsoft Edge가 필�
 | `content/gmail-chat-ingress.js` | Gmail/Chat이 원 File을 먼저 보관하지 못하도록 change·drop·paste 진입을 NFC input으로 안전하게 재전달 |
 | `content/chatgpt-drop-main.js` | ChatGPT drop의 DataTransfer와 File System Access picker의 `getFile()` 결과를 검증된 NFC File로 교체 |
 | `content/chatgpt-file-name-main.js` | ChatGPT가 읽는 일반 File 이름을 NFC로 노출하고 공통 UI·JSON filename 경로를 보강 |
+| `content/chatgpt-upload-response-main.js` | ChatGPT 완료 스트림의 `extra.library_file_name`이 첨부명을 NFD로 되돌리는 경로를 차단 |
 | `content/input-normalizer.js` | 일반 문서와 composed event가 나오는 open shadow에서 실제 file input 이벤트를 캡처 |
 | `content/shadow-input-main.js` | `attachShadow()` 시점에 root listener를 설치해 open/closed shadow의 input과 `formdata` 처리 |
 | `content/formdata-normalizer.js` | 네이티브 form의 `formdata` 이벤트를 제출 직전에 검증·정규화 |
@@ -69,6 +73,8 @@ Chrome 119 이상 또는 같은 Chromium 기반의 최신 Microsoft Edge가 필�
 - 새 DataTransfer의 file item은 원 운영체제 drag item의 File System Entry/Handle을 보존하지 못합니다. `files` 또는 `getAsFile()` 대신 해당 handle만 필수로 소비하는 업로더에는 적용되지 않을 수 있습니다.
 - ChatGPT File System Access 계층은 원 handle의 `name`을 바꾸지 않고 `getFile()`의 성공값만 교체합니다. 결과 검사를 위한 Promise chaining 때문에 반환 Promise identity와 완료 microtask가 네이티브 호출과 다르며, 이름이 바뀌면 File identity도 달라집니다. 페이지가 확장 주입 전에 저장한 원 `getFile` 메서드나 Worker의 handle 소비는 우회할 수 있지만, top-frame으로 돌아온 File의 일반 `name` 읽기는 별도 ChatGPT getter 계층이 보강합니다.
 - ChatGPT의 File 이름 getter 계층도 페이지가 다른 realm에서 가져온 네이티브 getter를 직접 호출하거나 File 인스턴스에 own `name`을 정의하면 우회할 수 있습니다. 네이티브 multipart는 JavaScript getter가 아니라 File 내부 이름을 쓸 수 있어, `FormData.append/set` 계층이 먼저 원 getter를 캡처하도록 manifest 순서를 유지해야 합니다.
+- ChatGPT 완료 응답 계층은 현재 업로더가 사용하는 reviver 없는 `JSON.parse()`와 정확한 `extra.library_file_name` 구조만 처리합니다. 페이지가 미리 저장한 parser, reviver, Worker 또는 다른 응답 스키마를 사용하면 원 응답을 그대로 통과시킵니다.
+- ChatGPT 완료 응답 계층은 endpoint를 식별하지 않고 JSON 결과의 정확한 구조로 범위를 제한하므로, ChatGPT 내부의 다른 응답이 같은 own-property 구조를 사용하면 그 파일명도 NFC화합니다. `JSON.parse` wrapper의 함수 identity와 `Function.prototype.toString()` 결과는 네이티브 함수와 같지 않습니다.
 - 폴더 업로드는 경로 보존을 우선하여 파일명도 원본 그대로 전송합니다.
 - closed shadow 지원은 `document_start` 주입 후 페이지가 JavaScript `attachShadow()`로 만든 root에 적용됩니다. 주입 전에 존재한 root와 declarative Shadow DOM (`shadowrootmode`, `setHTMLUnsafe()` 등)은 처리하지 못합니다. 확장을 다시 로드한 뒤에는 페이지도 새로고침해야 합니다.
 - 페이지가 별도 realm에서 원본 `FormData`/`attachShadow` API를 가져와 사용하거나 브라우저 내장 API를 의도적으로 동결하면 wrapper를 우회할 수 있습니다. 이 경우 원본 업로드를 유지하는 fail-open으로 동작합니다.
@@ -82,7 +88,7 @@ Chrome 119 이상 또는 같은 Chromium 기반의 최신 Microsoft Edge가 필�
 python3 tests/server.py
 ```
 
-확장을 로드한 Chrome과 Edge에서 `http://127.0.0.1:8765/`을 열어 수동 검사하거나, `?autorun=1`을 붙여 합성 스모크 테스트를 실행할 수 있습니다. 자동 검사는 19개 업로드 경로와 57개 multipart file part를 검증합니다. 즉시 소비 회귀는 Gmail, standalone Chat, Gmail 통합 Space mode에서 각각 17개 계약을 검증하고, ChatGPT ingress fixture는 11개 계약을 검증합니다. 실행 URL은 [tests/README.md](tests/README.md)를 참고하세요.
+확장을 로드한 Chrome과 Edge에서 `http://127.0.0.1:8765/`을 열어 수동 검사하거나, `?autorun=1`을 붙여 합성 스모크 테스트를 실행할 수 있습니다. 자동 검사는 19개 업로드 경로와 57개 multipart file part를 검증합니다. 즉시 소비 회귀는 Gmail, standalone Chat, Gmail 통합 Space mode에서 각각 17개 계약을 검증하고, ChatGPT ingress fixture는 12개 계약을 검증합니다. 실행 URL은 [tests/README.md](tests/README.md)를 참고하세요.
 
 ## 프로젝트 구조
 
@@ -93,6 +99,7 @@ python3 tests/server.py
 │   ├── gmail-chat-ingress.js
 │   ├── chatgpt-drop-main.js
 │   ├── chatgpt-file-name-main.js
+│   ├── chatgpt-upload-response-main.js
 │   ├── input-normalizer.js
 │   ├── shadow-input-main.js
 │   ├── formdata-normalizer.js

@@ -559,6 +559,212 @@
     }
   }
 
+  async function runUploadResponseCheck() {
+    const marker = Symbol.for(
+      'nfd-nfc-chrome-ext.chatgpt-upload-response-normalizer'
+    );
+    let nativeFrame = null;
+
+    try {
+      nativeFrame = document.createElement('iframe');
+      nativeFrame.hidden = true;
+      await new Promise((resolve, reject) => {
+        nativeFrame.addEventListener('load', resolve, { once: true });
+        nativeFrame.addEventListener('error', reject, { once: true });
+        nativeFrame.srcdoc = '<!doctype html><title>native JSON.parse realm</title>';
+        document.body.append(nativeFrame);
+      });
+
+      const nativeWindow = nativeFrame.contentWindow;
+      const nativeDescriptor = nativeWindow && Object.getOwnPropertyDescriptor(
+        nativeWindow.JSON,
+        'parse'
+      );
+      const descriptor = Object.getOwnPropertyDescriptor(JSON, 'parse');
+      if (
+        typeof nativeDescriptor?.value !== 'function' ||
+        typeof descriptor?.value !== 'function'
+      ) {
+        throw new TypeError('JSON.parse is unavailable');
+      }
+
+      const payload = JSON.stringify({
+        event: 'file.processing.completed',
+        progress: 100,
+        extra: {
+          library_file_name: PADDED_NFD_NAME,
+          total_tokens: 321
+        }
+      });
+      const raw = Reflect.apply(nativeDescriptor.value, nativeWindow.JSON, [
+        payload
+      ]);
+      const parsed = JSON.parse(payload);
+      const reviverKeys = [];
+      let reviverRoot = null;
+      let reviverExtra = null;
+      let reviverSawNfd = false;
+      const revived = JSON.parse(payload, function reviver(key, value) {
+        reviverKeys.push(key);
+        if (key === 'library_file_name') {
+          reviverSawNfd = value === PADDED_NFD_NAME;
+        } else if (key === 'extra') {
+          reviverExtra = value;
+        } else if (key === '') {
+          reviverRoot = value;
+        }
+        return value;
+      });
+      const externalRoot = Object.freeze({
+        extra: Object.freeze({ library_file_name: PADDED_NFD_NAME })
+      });
+      const replacedByReviver = JSON.parse(payload, (key, value) => (
+        key === '' ? externalRoot : value
+      ));
+      const reviverSentinel = new Error('reviver-sentinel');
+      let reviverThrowIdentityPreserved = false;
+      try {
+        JSON.parse(payload, () => {
+          throw reviverSentinel;
+        });
+      } catch (error) {
+        reviverThrowIdentityPreserved = error === reviverSentinel;
+      }
+      const unrelatedPayload = '{"extra":{"other":"value"},"items":[1,2,3]}';
+      const unrelated = JSON.parse(unrelatedPayload);
+      const unrelatedName = JSON.parse(JSON.stringify({
+        file_name: NFD_NAME,
+        extra: {
+          library_file_name: 42
+        }
+      }));
+      const nestedName = JSON.parse(JSON.stringify({
+        wrapper: {
+          extra: {
+            library_file_name: NFD_NAME
+          }
+        }
+      }));
+      const nfcPayload = JSON.stringify({
+        extra: {
+          library_file_name: NFC_NAME
+        }
+      });
+      const nfcParsed = JSON.parse(nfcPayload);
+      const rawNameDescriptor = Object.getOwnPropertyDescriptor(
+        raw.extra,
+        'library_file_name'
+      );
+      const parsedNameDescriptor = Object.getOwnPropertyDescriptor(
+        parsed.extra,
+        'library_file_name'
+      );
+      const readyAttachment = {
+        status: 'uploading',
+        fileSpec: {
+          name: NFC_NAME
+        }
+      };
+      const serverMetadata = {
+        libraryFileName: parsed.extra.library_file_name
+      };
+      readyAttachment.status = 'ready';
+      readyAttachment.fileSpec.name =
+        serverMetadata.libraryFileName ?? readyAttachment.fileSpec.name;
+      const readyChip = document.createElement('span');
+      readyChip.textContent = readyAttachment.fileSpec.name;
+
+      let invalidJsonThrows = false;
+      let invalidJsonNameMatches = false;
+      try {
+        JSON.parse('{');
+      } catch (error) {
+        invalidJsonThrows = error instanceof SyntaxError;
+        try {
+          Reflect.apply(nativeDescriptor.value, nativeWindow.JSON, ['{']);
+        } catch (nativeError) {
+          invalidJsonNameMatches = error.name === nativeError.name;
+        }
+      }
+
+      let nativeConstructThrows = false;
+      let wrappedConstructThrows = false;
+      try {
+        Reflect.construct(nativeDescriptor.value, []);
+      } catch (error) {
+        nativeConstructThrows = error instanceof TypeError;
+      }
+      try {
+        Reflect.construct(descriptor.value, []);
+      } catch (error) {
+        wrappedConstructThrows = error instanceof TypeError;
+      }
+
+      const expectedName = `  ${NFC_NAME}  `;
+      const passed = Boolean(
+        globalThis[marker] &&
+        descriptor.value[marker] &&
+        !nativeWindow[marker] &&
+        descriptor.enumerable === nativeDescriptor.enumerable &&
+        descriptor.configurable === nativeDescriptor.configurable &&
+        descriptor.writable === nativeDescriptor.writable &&
+        descriptor.value.name === 'parse' &&
+        descriptor.value.length === 2 &&
+        !Object.prototype.hasOwnProperty.call(descriptor.value, 'prototype') &&
+        raw.extra.library_file_name === PADDED_NFD_NAME &&
+        parsed.extra.library_file_name === expectedName &&
+        parsed.extra.total_tokens === raw.extra.total_tokens &&
+        readyAttachment.fileSpec.name === expectedName &&
+        readyAttachment.status === 'ready' &&
+        readyChip.textContent === expectedName &&
+        rawNameDescriptor &&
+        parsedNameDescriptor &&
+        rawNameDescriptor.enumerable === parsedNameDescriptor.enumerable &&
+        rawNameDescriptor.configurable === parsedNameDescriptor.configurable &&
+        rawNameDescriptor.writable === parsedNameDescriptor.writable &&
+        revived.extra.library_file_name === PADDED_NFD_NAME &&
+        revived === reviverRoot &&
+        revived.extra === reviverExtra &&
+        reviverSawNfd &&
+        reviverKeys.at(-1) === '' &&
+        reviverKeys.includes('library_file_name') &&
+        replacedByReviver === externalRoot &&
+        replacedByReviver.extra.library_file_name === PADDED_NFD_NAME &&
+        reviverThrowIdentityPreserved &&
+        JSON.stringify(unrelated) === unrelatedPayload &&
+        unrelatedName.file_name === NFD_NAME &&
+        unrelatedName.extra.library_file_name === 42 &&
+        nestedName.wrapper.extra.library_file_name === NFD_NAME &&
+        nfcParsed.extra.library_file_name === NFC_NAME &&
+        JSON.parse('null') === null &&
+        invalidJsonThrows &&
+        invalidJsonNameMatches &&
+        nativeConstructThrows &&
+        wrappedConstructThrows
+      );
+
+      return {
+        passed,
+        rawWasNfd: raw.extra.library_file_name === PADDED_NFD_NAME,
+        parsedWasNfc: parsed.extra.library_file_name === expectedName,
+        readyChipWasNfc: readyChip.textContent === expectedName,
+        reviverPassedThrough: revived.extra.library_file_name === PADDED_NFD_NAME,
+        reviverThrowIdentityPreserved,
+        invalidJsonThrows,
+        invalidJsonNameMatches,
+        nativeConstructThrows,
+        wrappedConstructThrows
+      };
+    } catch (error) {
+      return {
+        passed: false,
+        reason: String(error)
+      };
+    } finally {
+      if (nativeFrame) nativeFrame.remove();
+    }
+  }
+
   function reset() {
     EARLY_RECORDS.length = 0;
     targetRecords.clear();
@@ -604,9 +810,14 @@
     Object.preventExtensions(sealedEvent);
     dispatch('sealed', 'sealed-zone', sealedEvent);
 
-    const [fileHandlePickerCheck, fileNameFacadeCheck] = await Promise.all([
+    const [
+      fileHandlePickerCheck,
+      fileNameFacadeCheck,
+      uploadResponseCheck
+    ] = await Promise.all([
       runFileHandlePickerCheck(),
-      runFileNameFacadeCheck(nfdTransferBefore.files.map((entry) => entry.file))
+      runFileNameFacadeCheck(nfdTransferBefore.files.map((entry) => entry.file)),
+      runUploadResponseCheck()
     ]);
     await Promise.all(pendingConsumers);
     if (currentRun !== runSequence) return;
@@ -774,7 +985,8 @@
       }) && metadataMatches(originalSealed, finalSealed) &&
         finalSealed[0].name === NFC_NAME,
       fileSystemPickerReturnsNfcFile: fileHandlePickerCheck.passed,
-      fileNameReadsAndImplicitMultipartUseNfc: fileNameFacadeCheck.passed
+      fileNameReadsAndImplicitMultipartUseNfc: fileNameFacadeCheck.passed,
+      uploadCompletionMetadataUsesNfc: uploadResponseCheck.passed
     };
 
     const failedAssertions = Object.entries(assertions)
@@ -792,7 +1004,8 @@
         pageItems: targetItemShape
       },
       fileSystemPicker: fileHandlePickerCheck,
-      fileNameFacade: fileNameFacadeCheck
+      fileNameFacade: fileNameFacadeCheck,
+      uploadResponse: uploadResponseCheck
     };
 
     document.getElementById('chatgpt-compat-summary').textContent =
