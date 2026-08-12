@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ChatGPT drop ingress 호환성 검증</title>
+    <link rel="stylesheet" href="/fixture.css">
+    <script>
+      (() => {
+        'use strict';
+        const records = [];
+        Object.defineProperty(window, '__NFC_CHATGPT_EARLY_DROPS__', {
+          value: records,
+          configurable: false,
+          enumerable: false,
+          writable: false
+        });
+        window.addEventListener('drop', (event) => {
+          let transfer = null;
+          let files = [];
+          let items = [];
+          try {
+            transfer = event.dataTransfer;
+            files = Array.from(transfer?.files || []);
+            items = Array.from(transfer?.items || []).map((item) => ({
+              item,
+              kind: item.kind,
+              type: item.type,
+              file: item.kind === 'file' ? item.getAsFile() : null
+            }));
+          } catch (_) {
+            transfer = null;
+            files = [];
+            items = [];
+          }
+          records.push({
+            event,
+            targetId: event.target instanceof Element ? event.target.id : '',
+            defaultPrevented: event.defaultPrevented,
+            transfer,
+            files,
+            items
+          });
+        }, true);
+      })();
+    </script>
+    <script src="/chatgpt-compat.js" defer></script>
+  </head>
+  <body data-fixture-page="chatgpt-compat">
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">LOCAL CHATGPT-LIKE FIXTURE</p>
+        <h1>ChatGPT drop ingress 호환성 검증</h1>
+      </div>
+      <button type="button" id="run-tests">테스트 실행</button>
+    </header>
+
+    <main>
+      <section class="notice">
+        <p>
+          <code>drop</code>의 <code>DataTransfer</code>를 즉시 소비하는
+          ChatGPT형 업로드 경로를 모사합니다.
+        </p>
+      </section>
+
+      <div class="card-grid">
+        <section class="card">
+          <h2>NFD 파일 drop</h2>
+          <div id="nfd-zone" class="drop-zone">NFC facade 적용 대상</div>
+        </section>
+
+        <section class="card">
+          <h2>이미 NFC인 drop</h2>
+          <div id="nfc-zone" class="drop-zone">원 이벤트 통과 대상</div>
+        </section>
+
+        <section class="card">
+          <h2>비파일 drop</h2>
+          <div id="text-zone" class="drop-zone">텍스트 payload 통과 대상</div>
+        </section>
+
+        <section class="card">
+          <h2>폴더 drop</h2>
+          <div id="directory-zone" class="drop-zone">폴더 fail-open 대상</div>
+        </section>
+
+        <section class="card">
+          <h2>교체 불가능한 이벤트</h2>
+          <div id="sealed-zone" class="drop-zone">비확장 이벤트 fail-open 대상</div>
+        </section>
+      </div>
+
+      <section class="card wide">
+        <h2>자동 검사 결과</h2>
+        <pre id="chatgpt-compat-summary">아직 실행하지 않았습니다.</pre>
+      </section>
+    </main>
+  </body>
+</html>

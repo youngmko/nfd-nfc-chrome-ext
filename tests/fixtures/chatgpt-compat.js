@@ -1,0 +1,575 @@
+(() => {
+  'use strict';
+
+  const AUTO_RUN = new URLSearchParams(location.search).get('autorun') === '1';
+  const NFD_NAME = '\u1112\u1161\u11ab\u1100\u1173\u11af-\u1110\u1166\u1109\u1173\u1110\u1173.txt';
+  const NFC_NAME = NFD_NAME.normalize('NFC');
+  const PADDED_NFD_NAME = `  ${NFD_NAME}  `;
+  const EARLY_RECORDS = globalThis.__NFC_CHATGPT_EARLY_DROPS__;
+  const nativeDataTransferGetter = Object.getOwnPropertyDescriptor(
+    DragEvent.prototype,
+    'dataTransfer'
+  ).get;
+  const originalEvents = new WeakSet();
+  const objectIds = new WeakMap();
+  const targetRecords = new Map();
+  const dispatchOutcomes = new Map();
+  let nextObjectId = 1;
+  let pendingConsumers = [];
+  let runSequence = 0;
+
+  function objectId(value) {
+    if (!value || (typeof value !== 'object' && typeof value !== 'function')) {
+      return null;
+    }
+    let id = objectIds.get(value);
+    if (!id) {
+      id = nextObjectId;
+      nextObjectId += 1;
+      objectIds.set(value, id);
+    }
+    return id;
+  }
+
+  function makeFiles({ normalized = false } = {}) {
+    const firstName = normalized ? NFC_NAME : NFD_NAME;
+    const thirdName = normalized ? `  ${NFC_NAME}  ` : PADDED_NFD_NAME;
+    return [
+      new File(['first-payload'], firstName, {
+        type: 'text/plain',
+        lastModified: 1700000000101
+      }),
+      new File(['second-payload'], NFC_NAME, {
+        type: 'application/octet-stream',
+        lastModified: 1700000000202
+      }),
+      new File(['third-payload'], thirdName, {
+        type: 'text/plain',
+        lastModified: 1700000000303
+      })
+    ];
+  }
+
+  function mixedTransfer(files) {
+    const transfer = new DataTransfer();
+    transfer.items.add(files[0]);
+    transfer.items.add('chatgpt-drop-text', 'text/plain');
+    transfer.items.add(files[1]);
+    transfer.items.add('https://chatgpt.com/', 'text/uri-list');
+    transfer.items.add(files[2]);
+    // Constructed DataTransfer native setters ignore these values in Chromium,
+    // so own values model the non-default state of a trusted OS drop.
+    Object.defineProperty(transfer, 'dropEffect', {
+      value: 'copy',
+      configurable: true,
+      enumerable: true,
+      writable: true
+    });
+    Object.defineProperty(transfer, 'effectAllowed', {
+      value: 'copy',
+      configurable: true,
+      enumerable: true,
+      writable: true
+    });
+    return transfer;
+  }
+
+  function dragEvent(transfer) {
+    const event = new DragEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      dataTransfer: transfer
+    });
+    if (!event.dataTransfer) {
+      Object.defineProperty(event, 'dataTransfer', {
+        value: transfer,
+        configurable: true,
+        enumerable: true
+      });
+    }
+    return event;
+  }
+
+  function synchronousRecord(event) {
+    const transfer = event.dataTransfer;
+    return {
+      event,
+      defaultPrevented: event.defaultPrevented,
+      transfer,
+      files: Array.from(transfer?.files || []),
+      items: Array.from(transfer?.items || []).map((item) => ({
+        item,
+        kind: item.kind,
+        type: item.type,
+        file: item.kind === 'file' ? item.getAsFile() : null
+      }))
+    };
+  }
+
+  async function fileSelectorLike(items) {
+    const files = [];
+    for (const item of items) {
+      if (item.kind !== 'file') continue;
+
+      const entry = typeof item.webkitGetAsEntry === 'function'
+        ? item.webkitGetAsEntry()
+        : null;
+      if (entry?.isDirectory) throw new Error('Unexpected directory facade');
+
+      let file = null;
+      if (
+        globalThis.isSecureContext &&
+        typeof item.getAsFileSystemHandle === 'function'
+      ) {
+        const handle = await item.getAsFileSystemHandle();
+        if (handle !== undefined) {
+          if (!handle) throw new Error('DataTransferItem is not a file');
+          file = await handle.getFile();
+        }
+      }
+
+      if (!file) file = item.getAsFile();
+      if (!file) throw new Error('DataTransferItem is not a file');
+      files.push(file);
+    }
+    return files;
+  }
+
+  function consumeDrop(event) {
+    const targetId = event.target instanceof Element ? event.target.id : '';
+    const record = synchronousRecord(event);
+    targetRecords.set(targetId, record);
+
+    const consumer = fileSelectorLike(record.items.map((item) => item.item))
+      .then((files) => {
+        record.selectedFiles = files;
+      })
+      .catch((error) => {
+        record.consumerError = String(error);
+        record.selectedFiles = [];
+      });
+    pendingConsumers.push(consumer);
+
+    // ChatGPT-style drop handlers prevent browser navigation after capturing
+    // the files. Other cases stay untouched so fail-open is observable.
+    if (targetId === 'nfd-zone') event.preventDefault();
+  }
+
+  function dispatch(key, targetId, event) {
+    originalEvents.add(event);
+    const trustedBefore = event.isTrusted;
+    const returned = document.getElementById(targetId).dispatchEvent(event);
+    dispatchOutcomes.set(key, {
+      event,
+      returned,
+      defaultPrevented: event.defaultPrevented,
+      trustedBefore
+    });
+  }
+
+  function earlyRecord(targetId) {
+    return EARLY_RECORDS.find((record) => record.targetId === targetId) || null;
+  }
+
+  async function describeFiles(files) {
+    return Promise.all(Array.from(files || []).map(async (file) => ({
+      id: objectId(file),
+      name: file.name,
+      size: file.size,
+      type: file.type,
+      lastModified: file.lastModified,
+      relativePath: file.webkitRelativePath || '',
+      content: await file.text()
+    })));
+  }
+
+  async function describeItems(record) {
+    if (!record) return [];
+    return Promise.all(record.items.map(async (entry) => ({
+      itemId: objectId(entry.item),
+      kind: entry.kind,
+      type: entry.type,
+      file: entry.file
+        ? (await describeFiles([entry.file]))[0]
+        : null
+    })));
+  }
+
+  function metadataMatches(actual, expected) {
+    return (
+      actual.length === expected.length &&
+      actual.every((file, index) => {
+        const other = expected[index];
+        return (
+          file.name === other.name &&
+          file.size === other.size &&
+          file.type === other.type &&
+          file.lastModified === other.lastModified &&
+          file.relativePath === other.relativePath &&
+          file.content === other.content
+        );
+      })
+    );
+  }
+
+  function identitiesMatch(actual, expected) {
+    return (
+      actual.length === expected.length &&
+      actual.every((file, index) => file.id === expected[index].id)
+    );
+  }
+
+  function itemShape(items) {
+    return items.map((item) => ({
+      kind: item.kind,
+      type: item.type,
+      fileName: item.file?.name || null,
+      fileId: item.file?.id || null
+    }));
+  }
+
+  function captureTransfer(transfer) {
+    const files = Array.from(transfer.files || []).map((file) => ({
+      file,
+      id: objectId(file),
+      name: file.name,
+      size: file.size,
+      type: file.type,
+      lastModified: file.lastModified,
+      relativePath: file.webkitRelativePath || ''
+    }));
+    const items = Array.from(transfer.items || []).map((item) => {
+      const file = item.kind === 'file' ? item.getAsFile() : null;
+      return {
+        item,
+        id: objectId(item),
+        kind: item.kind,
+        type: item.type,
+        file,
+        fileId: objectId(file),
+        data: item.kind === 'string' ? transfer.getData(item.type) : null
+      };
+    });
+    return {
+      files,
+      items,
+      types: Array.from(transfer.types || []),
+      dropEffect: transfer.dropEffect,
+      effectAllowed: transfer.effectAllowed
+    };
+  }
+
+  function transferCaptureMatches(actual, expected) {
+    if (
+      actual.files.length !== expected.files.length ||
+      actual.items.length !== expected.items.length ||
+      actual.types.length !== expected.types.length ||
+      actual.dropEffect !== expected.dropEffect ||
+      actual.effectAllowed !== expected.effectAllowed
+    ) {
+      return false;
+    }
+
+    for (let index = 0; index < expected.files.length; index += 1) {
+      const file = actual.files[index];
+      const other = expected.files[index];
+      if (
+        file.file !== other.file ||
+        file.id !== other.id ||
+        file.name !== other.name ||
+        file.size !== other.size ||
+        file.type !== other.type ||
+        file.lastModified !== other.lastModified ||
+        file.relativePath !== other.relativePath
+      ) {
+        return false;
+      }
+    }
+
+    for (let index = 0; index < expected.items.length; index += 1) {
+      const item = actual.items[index];
+      const other = expected.items[index];
+      if (
+        item.kind !== other.kind ||
+        item.type !== other.type ||
+        item.file !== other.file ||
+        item.fileId !== other.fileId ||
+        item.data !== other.data
+      ) {
+        return false;
+      }
+    }
+
+    return actual.types.every((type, index) => type === expected.types[index]);
+  }
+
+  function exactPassThrough({
+    targetId,
+    event,
+    transfer,
+    sourceFiles,
+    early,
+    target,
+    finalFiles,
+    outcome
+  }) {
+    const descriptor = Object.getOwnPropertyDescriptor(event, 'dataTransfer');
+    return Boolean(
+      early &&
+      target &&
+      early.event === event &&
+      target.event === event &&
+      originalEvents.has(early.event) &&
+      early.transfer === transfer &&
+      target.transfer === transfer &&
+      Reflect.apply(nativeDataTransferGetter, event, []) === transfer &&
+      !descriptor &&
+      early.defaultPrevented === false &&
+      target.defaultPrevented === false &&
+      outcome.returned === true &&
+      outcome.defaultPrevented === false &&
+      event.isTrusted === outcome.trustedBefore &&
+      identitiesMatch(sourceFiles, finalFiles) &&
+      targetId.length > 0
+    );
+  }
+
+  function reset() {
+    EARLY_RECORDS.length = 0;
+    targetRecords.clear();
+    dispatchOutcomes.clear();
+    pendingConsumers = [];
+    document.documentElement.removeAttribute('data-autorun-result');
+    document.body.dataset.autorunState = 'running';
+  }
+
+  async function run() {
+    runSequence += 1;
+    const currentRun = runSequence;
+    reset();
+
+    const nfdFiles = makeFiles();
+    const nfdTransfer = mixedTransfer(nfdFiles);
+    const nfdTransferBefore = captureTransfer(nfdTransfer);
+    const nfdEvent = dragEvent(nfdTransfer);
+    dispatch('nfd', 'nfd-zone', nfdEvent);
+
+    const nfcFiles = makeFiles({ normalized: true });
+    const nfcTransfer = mixedTransfer(nfcFiles);
+    const nfcEvent = dragEvent(nfcTransfer);
+    dispatch('nfc', 'nfc-zone', nfcEvent);
+
+    const textTransfer = new DataTransfer();
+    textTransfer.items.add('ordinary dragged text', 'text/plain');
+    const textEvent = dragEvent(textTransfer);
+    dispatch('text', 'text-zone', textEvent);
+
+    const directoryFiles = makeFiles();
+    Object.defineProperty(directoryFiles[0], 'webkitRelativePath', {
+      configurable: true,
+      value: `\u1111\u1169\u11af\u1103\u1165/${NFD_NAME}`
+    });
+    const directoryTransfer = mixedTransfer(directoryFiles);
+    const directoryEvent = dragEvent(directoryTransfer);
+    dispatch('directory', 'directory-zone', directoryEvent);
+
+    const sealedFiles = makeFiles();
+    const sealedTransfer = mixedTransfer(sealedFiles);
+    const sealedEvent = dragEvent(sealedTransfer);
+    Object.preventExtensions(sealedEvent);
+    dispatch('sealed', 'sealed-zone', sealedEvent);
+
+    await Promise.all(pendingConsumers);
+    if (currentRun !== runSequence) return;
+
+    const nfdEarly = earlyRecord('nfd-zone');
+    const nfdTarget = targetRecords.get('nfd-zone');
+    const nfcEarly = earlyRecord('nfc-zone');
+    const nfcTarget = targetRecords.get('nfc-zone');
+    const textEarly = earlyRecord('text-zone');
+    const textTarget = targetRecords.get('text-zone');
+    const directoryEarly = earlyRecord('directory-zone');
+    const directoryTarget = targetRecords.get('directory-zone');
+    const sealedEarly = earlyRecord('sealed-zone');
+    const sealedTarget = targetRecords.get('sealed-zone');
+
+    const [
+      originalNfd,
+      normalizedNfd,
+      earlyNfd,
+      targetNfd,
+      itemNfd,
+      selectedNfd,
+      originalNfc,
+      finalNfc,
+      originalDirectory,
+      finalDirectory,
+      originalSealed,
+      finalSealed
+    ] = await Promise.all([
+      describeFiles(nfdTransferBefore.files.map((entry) => entry.file)),
+      describeFiles(nfdFiles.map((file) => new File(
+        [file],
+        file.name.normalize('NFC'),
+        { type: file.type, lastModified: file.lastModified }
+      ))),
+      describeFiles(nfdEarly?.files),
+      describeFiles(nfdTarget?.files),
+      describeItems(nfdTarget),
+      describeFiles(nfdTarget?.selectedFiles),
+      describeFiles(nfcFiles),
+      describeFiles(nfcTarget?.files),
+      describeFiles(directoryFiles),
+      describeFiles(directoryTarget?.files),
+      describeFiles(sealedFiles),
+      describeFiles(sealedTarget?.files)
+    ]);
+
+    const nfdDescriptor = Object.getOwnPropertyDescriptor(
+      nfdEvent,
+      'dataTransfer'
+    );
+    const nfdTransferAfter = captureTransfer(nfdTransfer);
+    const sourceItemShape = itemShape(await describeItems({
+      items: nfdTransferBefore.items
+    }));
+    const targetItemShape = itemShape(itemNfd);
+    const nfdOutcome = dispatchOutcomes.get('nfd');
+
+    const assertions = {
+      originalEventIdentityAndStatePreserved: Boolean(
+        nfdEarly &&
+        nfdTarget &&
+        nfdEarly.event === nfdEvent &&
+        nfdTarget.event === nfdEvent &&
+        originalEvents.has(nfdEvent) &&
+        nfdEarly.defaultPrevented === false &&
+        nfdTarget.defaultPrevented === false &&
+        nfdOutcome.returned === false &&
+        nfdOutcome.defaultPrevented === true &&
+        nfdEvent.isTrusted === nfdOutcome.trustedBefore
+      ),
+      pageSeesVerifiedNfcDataTransfer: Boolean(
+        nfdEarly &&
+        nfdTarget &&
+        nfdEarly.transfer === nfdTarget.transfer &&
+        nfdTarget.transfer !== nfdTransfer &&
+        Reflect.apply(nativeDataTransferGetter, nfdEvent, []) === nfdTransfer &&
+        nfdDescriptor &&
+        nfdDescriptor.value === nfdTarget.transfer &&
+        nfdDescriptor.enumerable === true &&
+        nfdDescriptor.configurable === true &&
+        nfdDescriptor.writable === false &&
+        metadataMatches(earlyNfd, normalizedNfd) &&
+        metadataMatches(targetNfd, normalizedNfd) &&
+        metadataMatches(selectedNfd, normalizedNfd)
+      ),
+      fileOrderMetadataContentAndIdentityPreserved: Boolean(
+        metadataMatches(originalNfd, await describeFiles(nfdFiles)) &&
+        earlyNfd.length === originalNfd.length &&
+        earlyNfd[0].id !== originalNfd[0].id &&
+        earlyNfd[1].id === originalNfd[1].id &&
+        earlyNfd[2].id !== originalNfd[2].id &&
+        identitiesMatch(earlyNfd, targetNfd) &&
+        JSON.stringify(
+          targetItemShape
+            .filter((item) => item.kind === 'file')
+            .map((item) => item.fileId)
+        ) === JSON.stringify(targetNfd.map((file) => file.id))
+      ),
+      itemOrderAndStringPayloadPreserved: Boolean(
+        JSON.stringify(sourceItemShape.map(({ fileId, ...item }) => ({
+          ...item,
+          fileName: item.fileName?.normalize('NFC') || null
+        }))) ===
+          JSON.stringify(targetItemShape.map(({ fileId, ...item }) => item)) &&
+        nfdTransfer.getData('text/plain') ===
+          nfdTarget.transfer.getData('text/plain') &&
+        nfdTransfer.getData('text/uri-list') ===
+          nfdTarget.transfer.getData('text/uri-list') &&
+        JSON.stringify(Array.from(nfdTransfer.types)) ===
+          JSON.stringify(Array.from(nfdTarget.transfer.types)) &&
+        nfdTransfer.dropEffect === nfdTarget.transfer.dropEffect &&
+        nfdTransfer.effectAllowed === nfdTarget.transfer.effectAllowed
+      ),
+      originalDataTransferRemainsUntouched: Boolean(
+        transferCaptureMatches(nfdTransferAfter, nfdTransferBefore) &&
+        identitiesMatch(originalNfd, await describeFiles(nfdTransfer.files)) &&
+        originalNfd[0].name === NFD_NAME &&
+        originalNfd[1].name === NFC_NAME &&
+        originalNfd[2].name === PADDED_NFD_NAME
+      ),
+      nfcDropPassesThrough: exactPassThrough({
+        targetId: 'nfc-zone',
+        event: nfcEvent,
+        transfer: nfcTransfer,
+        sourceFiles: originalNfc,
+        early: nfcEarly,
+        target: nfcTarget,
+        finalFiles: finalNfc,
+        outcome: dispatchOutcomes.get('nfc')
+      }) && metadataMatches(originalNfc, finalNfc),
+      nonFileDropPassesThrough: exactPassThrough({
+        targetId: 'text-zone',
+        event: textEvent,
+        transfer: textTransfer,
+        sourceFiles: [],
+        early: textEarly,
+        target: textTarget,
+        finalFiles: [],
+        outcome: dispatchOutcomes.get('text')
+      }) && textTarget.transfer.getData('text/plain') === 'ordinary dragged text',
+      directoryDropFailsOpen: exactPassThrough({
+        targetId: 'directory-zone',
+        event: directoryEvent,
+        transfer: directoryTransfer,
+        sourceFiles: originalDirectory,
+        early: directoryEarly,
+        target: directoryTarget,
+        finalFiles: finalDirectory,
+        outcome: dispatchOutcomes.get('directory')
+      }) && metadataMatches(originalDirectory, finalDirectory) &&
+        finalDirectory[0].relativePath.length > 0 &&
+        finalDirectory[0].name === NFD_NAME,
+      unavailableEventShadowFailsOpen: exactPassThrough({
+        targetId: 'sealed-zone',
+        event: sealedEvent,
+        transfer: sealedTransfer,
+        sourceFiles: originalSealed,
+        early: sealedEarly,
+        target: sealedTarget,
+        finalFiles: finalSealed,
+        outcome: dispatchOutcomes.get('sealed')
+      }) && metadataMatches(originalSealed, finalSealed) &&
+        finalSealed[0].name === NFD_NAME
+    };
+
+    const failedAssertions = Object.entries(assertions)
+      .filter(([, passed]) => !passed)
+      .map(([name]) => name);
+    const summary = {
+      status: failedAssertions.length === 0 ? 'PASS' : 'FAIL',
+      assertions,
+      failedAssertions,
+      nfd: {
+        sourceFiles: originalNfd,
+        pageFiles: targetNfd,
+        selectedFiles: selectedNfd,
+        sourceItems: sourceItemShape,
+        pageItems: targetItemShape
+      }
+    };
+
+    document.getElementById('chatgpt-compat-summary').textContent =
+      JSON.stringify(summary, null, 2);
+    document.documentElement.dataset.autorunResult = summary.status;
+    document.body.dataset.autorunState = 'complete';
+  }
+
+  for (const zone of document.querySelectorAll('.drop-zone')) {
+    zone.addEventListener('drop', consumeDrop);
+  }
+  document.getElementById('run-tests').addEventListener('click', run);
+  if (AUTO_RUN) setTimeout(run, 0);
+})();
