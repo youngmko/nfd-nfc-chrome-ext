@@ -765,6 +765,189 @@
     }
   }
 
+  async function runLibraryReuseCheck() {
+    const marker = Symbol.for(
+      'nfd-nfc-chrome-ext.chatgpt-library-reuse-normalizer'
+    );
+    let nativeFrame = null;
+
+    async function request(fixture) {
+      return fetch(
+        `/backend-api/files/library/reuse?fixture=${encodeURIComponent(fixture)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        }
+      );
+    }
+
+    async function errorName(method, receiver) {
+      try {
+        await Reflect.apply(method, receiver, []);
+        return null;
+      } catch (error) {
+        return error?.name || null;
+      }
+    }
+
+    try {
+      nativeFrame = document.createElement('iframe');
+      nativeFrame.hidden = true;
+      await new Promise((resolve, reject) => {
+        nativeFrame.addEventListener('load', resolve, { once: true });
+        nativeFrame.addEventListener('error', reject, { once: true });
+        nativeFrame.srcdoc = '<!doctype html><title>native Response.json realm</title>';
+        document.body.append(nativeFrame);
+      });
+
+      const nativeWindow = nativeFrame.contentWindow;
+      const nativeDescriptor = nativeWindow && Object.getOwnPropertyDescriptor(
+        nativeWindow.Response.prototype,
+        'json'
+      );
+      const descriptor = Object.getOwnPropertyDescriptor(
+        Response.prototype,
+        'json'
+      );
+      if (
+        typeof nativeDescriptor?.value !== 'function' ||
+        typeof descriptor?.value !== 'function'
+      ) {
+        throw new TypeError('Response.json is unavailable');
+      }
+
+      const rawResponse = await request('nfd');
+      const raw = await Reflect.apply(
+        nativeDescriptor.value,
+        rawResponse,
+        []
+      );
+      const wrappedResponse = await request('nfd');
+      const wrapped = await wrappedResponse.json();
+      const nfcResponse = await request('nfc');
+      const nfc = await nfcResponse.json();
+      const incompleteResponse = await request('incomplete');
+      const incomplete = await incompleteResponse.json();
+      const missResponse = await request('miss');
+      const miss = await missResponse.json();
+      const lookalikeResponse = new Response(JSON.stringify({
+        reusable_library_file: {
+          file_id: 'lookalike-file-id',
+          library_file_id: 'lookalike-library-file-id',
+          file_name: NFD_NAME
+        }
+      }), {
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const lookalike = await lookalikeResponse.json();
+      const nearMissResponse = await fetch('/files/library/reuse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+      const nearMiss = await nearMissResponse.json();
+
+      const rawReusableDescriptor = Object.getOwnPropertyDescriptor(
+        raw,
+        'reusable_library_file'
+      );
+      const wrappedReusableDescriptor = Object.getOwnPropertyDescriptor(
+        wrapped,
+        'reusable_library_file'
+      );
+      const wrappedMeansMiss =
+        (wrapped.reusable_library_file ?? undefined) === undefined;
+
+      const invalidResponse = await request('invalid');
+      const invalidJsonErrorName = await errorName(
+        descriptor.value,
+        invalidResponse
+      );
+      const nativeIllegalReceiverErrorName = await errorName(
+        nativeDescriptor.value,
+        {}
+      );
+      const wrappedIllegalReceiverErrorName = await errorName(
+        descriptor.value,
+        {}
+      );
+
+      let nativeConstructThrows = false;
+      let wrappedConstructThrows = false;
+      try {
+        Reflect.construct(nativeDescriptor.value, []);
+      } catch (error) {
+        nativeConstructThrows = error instanceof TypeError;
+      }
+      try {
+        Reflect.construct(descriptor.value, []);
+      } catch (error) {
+        wrappedConstructThrows = error instanceof TypeError;
+      }
+
+      const passed = Boolean(
+        globalThis[marker] &&
+        descriptor.value[marker] &&
+        !nativeWindow[marker] &&
+        descriptor.enumerable === nativeDescriptor.enumerable &&
+        descriptor.configurable === nativeDescriptor.configurable &&
+        descriptor.writable === nativeDescriptor.writable &&
+        descriptor.value.name === 'json' &&
+        descriptor.value.length === 0 &&
+        !Object.prototype.hasOwnProperty.call(descriptor.value, 'prototype') &&
+        rawReusableDescriptor &&
+        rawReusableDescriptor.value.file_name === NFD_NAME &&
+        wrappedReusableDescriptor &&
+        wrappedReusableDescriptor.value === undefined &&
+        wrappedReusableDescriptor.enumerable === rawReusableDescriptor.enumerable &&
+        wrappedReusableDescriptor.configurable === rawReusableDescriptor.configurable &&
+        wrappedReusableDescriptor.writable === rawReusableDescriptor.writable &&
+        wrappedMeansMiss &&
+        wrapped.fixture_sentinel === true &&
+        wrappedResponse.bodyUsed &&
+        nfc.reusable_library_file.file_name === NFC_NAME &&
+        incomplete.reusable_library_file.file_name === NFD_NAME &&
+        miss.reusable_library_file === null &&
+        lookalike.reusable_library_file.file_name === NFD_NAME &&
+        nearMissResponse.status === 200 &&
+        nearMiss.reusable_library_file.file_name === NFD_NAME &&
+        invalidJsonErrorName === 'SyntaxError' &&
+        nativeIllegalReceiverErrorName === wrappedIllegalReceiverErrorName &&
+        nativeIllegalReceiverErrorName === 'TypeError' &&
+        nativeConstructThrows &&
+        wrappedConstructThrows
+      );
+
+      return {
+        passed,
+        rawHitWasNfd: rawReusableDescriptor?.value?.file_name === NFD_NAME,
+        nfdHitBecameMiss: wrappedMeansMiss,
+        nfcHitPassedThrough:
+          nfc.reusable_library_file?.file_name === NFC_NAME,
+        incompleteHitPassedThrough:
+          incomplete.reusable_library_file?.file_name === NFD_NAME,
+        lookalikePassedThrough:
+          lookalike.reusable_library_file?.file_name === NFD_NAME,
+        nearMissEndpointPassedThrough:
+          nearMissResponse.status === 200 &&
+          nearMiss.reusable_library_file?.file_name === NFD_NAME,
+        invalidJsonErrorNamePreserved: invalidJsonErrorName === 'SyntaxError',
+        illegalReceiverErrorPreserved:
+          nativeIllegalReceiverErrorName === wrappedIllegalReceiverErrorName,
+        nativeConstructThrows,
+        wrappedConstructThrows
+      };
+    } catch (error) {
+      return {
+        passed: false,
+        reason: String(error)
+      };
+    } finally {
+      if (nativeFrame) nativeFrame.remove();
+    }
+  }
+
   function reset() {
     EARLY_RECORDS.length = 0;
     targetRecords.clear();
@@ -813,11 +996,13 @@
     const [
       fileHandlePickerCheck,
       fileNameFacadeCheck,
-      uploadResponseCheck
+      uploadResponseCheck,
+      libraryReuseCheck
     ] = await Promise.all([
       runFileHandlePickerCheck(),
       runFileNameFacadeCheck(nfdTransferBefore.files.map((entry) => entry.file)),
-      runUploadResponseCheck()
+      runUploadResponseCheck(),
+      runLibraryReuseCheck()
     ]);
     await Promise.all(pendingConsumers);
     if (currentRun !== runSequence) return;
@@ -986,7 +1171,8 @@
         finalSealed[0].name === NFC_NAME,
       fileSystemPickerReturnsNfcFile: fileHandlePickerCheck.passed,
       fileNameReadsAndImplicitMultipartUseNfc: fileNameFacadeCheck.passed,
-      uploadCompletionMetadataUsesNfc: uploadResponseCheck.passed
+      uploadCompletionMetadataUsesNfc: uploadResponseCheck.passed,
+      nfdLibraryReuseHitForcesFreshUpload: libraryReuseCheck.passed
     };
 
     const failedAssertions = Object.entries(assertions)
@@ -1005,7 +1191,8 @@
       },
       fileSystemPicker: fileHandlePickerCheck,
       fileNameFacade: fileNameFacadeCheck,
-      uploadResponse: uploadResponseCheck
+      uploadResponse: uploadResponseCheck,
+      libraryReuse: libraryReuseCheck
     };
 
     document.getElementById('chatgpt-compat-summary').textContent =

@@ -37,6 +37,7 @@ STATIC_FILES = {
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 MAX_CONCURRENT_REQUESTS = 16
 SOCKET_TIMEOUT_SECONDS = 15
+NFD_FIXTURE_NAME = unicodedata.normalize("NFD", "한글-테스트.txt")
 PARAMETER_RE = re.compile(
     rb";\s*([^=;\s]+)\s*=\s*(?:\"((?:\\.|[^\"])*)\"|([^;]*))"
 )
@@ -267,6 +268,56 @@ class FixtureHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
         parsed_url = urlsplit(self.path)
+        if parsed_url.path in {
+            "/backend-api/files/library/reuse",
+            "/files/library/reuse",
+        }:
+            if not self.origin_is_allowed():
+                self.send_json(HTTPStatus.FORBIDDEN, {"error": "Origin is not allowed"})
+                return
+
+            raw_length = self.headers.get("Content-Length")
+            try:
+                content_length = int(raw_length or "0")
+            except ValueError:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid Content-Length"})
+                return
+            if content_length < 0 or content_length > 4096:
+                self.send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "Invalid body size"})
+                return
+            if content_length:
+                self.rfile.read(content_length)
+
+            mode = parse_qs(parsed_url.query).get("fixture", ["nfd"])[0]
+            if mode == "invalid":
+                self.send_bytes(
+                    HTTPStatus.OK,
+                    b"{",
+                    "application/json; charset=utf-8",
+                )
+                return
+            if mode == "miss":
+                self.send_json(HTTPStatus.OK, {"reusable_library_file": None})
+                return
+            filename = (
+                unicodedata.normalize("NFC", NFD_FIXTURE_NAME)
+                if mode == "nfc"
+                else NFD_FIXTURE_NAME
+            )
+            reusable: dict[str, object] = {
+                "file_id": "fixture-file-id",
+                "library_file_id": "fixture-library-file-id",
+                "file_name": filename,
+                "mime_type": "text/plain",
+            }
+            if mode == "incomplete":
+                reusable.pop("library_file_id")
+            self.send_json(
+                HTTPStatus.OK,
+                {"reusable_library_file": reusable, "fixture_sentinel": True},
+            )
+            return
+
         if parsed_url.path != "/upload":
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
             return
