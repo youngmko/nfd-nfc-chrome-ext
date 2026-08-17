@@ -28,12 +28,8 @@
     {
       "matches": ["<all_urls>"],
       "js": [
-        "content/chatgpt-drop-main.js",
         "content/shadow-input-main.js",
-        "content/formdata-main.js",
-        "content/chatgpt-file-name-main.js",
-        "content/chatgpt-upload-response-main.js",
-        "content/chatgpt-library-reuse-main.js"
+        "content/formdata-main.js"
       ],
       "run_at": "document_start",
       "all_frames": true,
